@@ -138,7 +138,6 @@
 @script
 <script>
     let groupedScholars = @js($groupedScholars);
-    let selectedAllScholars = false;
 
     let totalScholarsLoaded = 0;
     let totalScholarsSelected = 0;
@@ -157,14 +156,14 @@
             selectedScholars[year].push(scholarId);
             if (groupedScholars[year].length === selectedScholars[year].length) 
                 helpYearSelectedState(year, true);
-            if (updateHTMLElements === true && willCache === true)
+            if (updateHTMLElements === true)
                 updateScholarRelatedHTMLElements(willCache);
             return true;
         } else
             return false;
     }
 
-    function removeScholarId(year, scholarId) {
+    function removeScholarId(year, scholarId, willCache,updateHTMLElements) {
         if (selectedScholars[year].includes(scholarId)){
             selectedScholars[year].splice(selectedScholars[year].indexOf(scholarId), 1);
             helpYearSelectedState(year, false);
@@ -191,18 +190,17 @@
     /**
      * Appends all the scholars in the current scholar year.
      */
-    function appendScholarYear(scholarYear) {
+    function appendScholarYear(scholarYear, willCache = false, willUpdateHTMLElements = true) {
         if (selectedScholars[scholarYear]){
             // console.log(groupedScholars[scholarYear]);
             for (const [year, scholar] of Object.entries(groupedScholars[scholarYear])){
                 // console.log('Appended another scholar:', scholar.id);
-                appendScholarId(scholarYear, scholar.id, false);
+                appendScholarId(scholarYear, scholar.id, false, false);
             }
 
             // console.log(groupedScholars, `Scholars under the year ${scholarYear}: `, groupedScholars[scholarYear], groupedScholars[scholarYear][0].id);
-
-            helpYearSelectedState(scholarYear, true);
-            updateScholarRelatedHTMLElements(true);
+            if (willUpdateHTMLElements === true)
+                updateScholarRelatedHTMLElements(willCache);
             return true;
         } else
             return false;
@@ -212,12 +210,13 @@
      * Removes all the scholars in the current scholar year.
      * Calls the removeScholarYear() helper function for each scholar year.
      */
-    function removeScholarYear(scholarYear) {
+    function removeScholarYear(scholarYear, willCache = false, willUpdateHTMLElements = true) {
         if (selectedScholars[scholarYear]){
             selectedScholars[scholarYear] = [];
 
-            helpYearSelectedState(scholarYear, false);
-            updateScholarRelatedHTMLElements(true);
+            if (willUpdateHTMLElements === true)
+                updateScholarRelatedHTMLElements(willCache);
+                
             return true;
         } else
             return false;
@@ -229,20 +228,19 @@
      */
     function selectAll() {
         for (const [key, value] of Object.entries(groupedScholars))
-            appendScholarYear(key, false);
-        helpAllSelectedState(true);
+            appendScholarYear(key, false, false);
         updateScholarRelatedHTMLElements(true);
     }
 
     function deselectAll () {
         for (const [key, value] of Object.entries(groupedScholars))
-            removeScholarYear(key, false);
-        helpAllSelectedState(false);
+            removeScholarYear(key, false, false);
         updateScholarRelatedHTMLElements(true);
     }
 
     function handleSelectAllBtn(){
-        if (selectedAllScholars)
+        console.log('handling select all button.', areAllScholarsSelected())
+        if (areAllScholarsSelected())
             deselectAll();
         else
             selectAll();
@@ -283,7 +281,7 @@
         }
     }
 
-    function helpAllSelectedState(isChecked = null){
+    function helpAllSelectedState(){
         const selectAllBtn = document.querySelector('.scholars-select-all-btn');
         const selectAllIcon = selectAllBtn.querySelector('#selectAllIcon');
 
@@ -292,33 +290,19 @@
             return;
         }
 
-        // console.log('The checkbox is currently ', selectAllBtn.checked);
+        console.log('The checkbox is currently ', areAllScholarsSelected());
 
-        // Instantiates the value of the checked attribute of the selectAllBtn.
-        if (selectAllBtn.checked === null || selectAllBtn.checked === undefined)
-            selectAllBtn.checked = isChecked = true;
-        else if (isChecked === null)
-            isChecked = !selectAllBtn.checked;
-        else 
-            selectAllBtn.checked = isChecked;
-
-        // console.log('Updated select all button\'s checked status to:', selectAllBtn.checked, 'and the value of isChecked is', isChecked);
-
-        if (isChecked === true){
+        if (areAllScholarsSelected()){
             selectAllBtn.classList.add('scholars-select-all-btn--checked');
             selectAllBtn.title = 'Deselect All Years';
-            selectAllBtn.checked = true;
             selectAllIcon.classList.remove('ph-square');
             selectAllIcon.classList.add('ph-check-square');
         } else {
             selectAllBtn.classList.remove('scholars-select-all-btn--checked');
             selectAllBtn.title = 'Select All Years';
-            selectAllBtn.checked = false;
             selectAllIcon.classList.remove('ph-check-square');
             selectAllIcon.classList.add('ph-square');
         }
-
-        console.log('Function is now finished.');
     }
 
     function updateScholarBatchBar(){
@@ -344,28 +328,10 @@
         }
     }
 
-    function updateSelectAllButton(){
-        const selectAllBtn = document.querySelector('.scholars-select-all-btn');
-        
-        if (!selectAllBtn){
-            console.error('Unable to find select all button.');
-            return;
-        }
-
-        if (selectedAllScholars){
-            selectAllBtn.classList.add('scholars-select-all-btn--checked');
-            selectAllBtn.title = 'Deselect All Years';
-
-        } else {
-            selectAllBtn.classList.remove('scholars-select-all-btn--checked');
-            selectAllBtn.title = 'Select All Years';
-        }
-    }
-
     /**
      * Function that will (FINISH THIS)
      */
-    function updateScholarRelatedHTMLElements(willCache){
+    function updateScholarRelatedHTMLElements(willCache = false){
         if (willCache)
             localStorage.setItem('selectedScholars', JSON.stringify(selectedScholars));
 
@@ -373,14 +339,16 @@
         for (const [year, scholarIds] of Object.entries(selectedScholars)){
             totalScholarsSelected += selectedScholars[year].length;
             totalScholarsLoaded += groupedScholars[year].length;
+
+            if(scholarIds?.length === groupedScholars[year].length)
+                helpYearSelectedState(year, true);
+            else
+                helpYearSelectedState(year, false);
         }
 
+        helpAllSelectedState();
         updateScholarBatchBar();
-
-        selectedAllScholars = (totalScholarsSelected === totalScholarsLoaded) ? true : false;
-
         updateUIOfSelectedScholarCards();
-        updateSelectAllButton();
     }
 
     // ==============================================
@@ -474,7 +442,7 @@
                 const scholarCard = document.querySelector(`.scholar-grid-card[data-scholar_id="${scholarId}"]`);
 
                 if (!scholarCard){
-                    console.warn(`Unable to find the scholar card for scholar ID ${scholarId}.`);
+                    // console.warn(`Unable to find the scholar card for scholar ID ${scholarId}.`);
                     continue;
                 }
 
@@ -536,6 +504,7 @@
         else {
             printScholarBtn.addEventListener('click', function(event){
                 $wire.printScholars(getCompressedScholarsSelected());
+                deselectAll();
             })
         }
 
@@ -588,6 +557,17 @@
         }
 
         return compressedScholarIds;
+    }
+
+    function areAllScholarsSelected(){
+        for (const [year, scholars] of Object.entries(groupedScholars)){
+            for (const scholar of scholars){
+                if (!selectedScholars[year].includes(scholar.id))
+                    return false;
+            }
+        }
+
+        return true;
     }
 </script>
 @endscript
