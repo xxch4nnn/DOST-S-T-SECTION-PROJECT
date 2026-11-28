@@ -1,5 +1,7 @@
 import './bootstrap';
 import Swal from 'sweetalert2';
+import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
+Livewire.start();
 
 // Make it globally available for ad-hoc JS usage if needed
 window.Swal = Swal;
@@ -20,7 +22,7 @@ window.swalBootstrap = swalBootstrapTheme;
 window.addEventListener('swal:confirm', (event) => {
     // In Livewire v3, event.detail can sometimes be an array if dispatched with positional arguments
     const data = event.detail[0] || event.detail;
-    
+
     swalBootstrapTheme.fire({
         title: data.title || 'Are you sure?',
         text: data.text || "You won't be able to revert this!",

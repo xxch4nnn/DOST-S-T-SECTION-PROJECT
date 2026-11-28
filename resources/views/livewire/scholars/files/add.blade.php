@@ -2,7 +2,8 @@
     <div class="container-fluid p-4">
         <!-- Success Message -->
         @if (session('success'))
-            <div class="alert alert-success alert-dismissible fade show mb-4 border-0 shadow-sm" role="alert" style="border-radius: 12px; background-color: #d1e7dd; color: #0f5132;">
+            <div class="alert alert-success alert-dismissible fade show mb-4 border-0 shadow-sm" role="alert"
+                style="border-radius: 12px; background-color: #d1e7dd; color: #0f5132;">
                 <i class="ph ph-check-circle me-2"></i>
                 {{ session('success') }}
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -13,7 +14,8 @@
             <div class="col-lg-8">
                 <div class="file-editor-card">
                     <div class="file-editor-header">
-                        <a href="{{ $return_url . "?open_scholar=" . $scholar->id }}" class="back-btn" title="Back to previous page" wire:navigate>
+                        <a href="{{ $return_url . "?open_scholar=" . $scholar->id }}" class="back-btn"
+                            title="Back to previous page" wire:navigate>
                             <i class="ph ph-arrow-left fs-5"></i>
                         </a>
                         <h3>Add Scholar File</h3>
@@ -25,42 +27,43 @@
                                 <div class="form-group-custom">
                                     <label for="file_type">Document Type <span class="text-danger">*</span></label>
                                     <select wire:model="file_type_id" id="file_type" class="form-select" required>
-                                        <option value="" disabled>Select Document Type</option>
+                                        <option value="" disabled selected>Select Document Type</option>
                                         @foreach ($this->fileTypes as $fileType)
                                             <option value="{{ $fileType->id }}">
                                                 {{ $fileType->name }}
                                             </option>
                                         @endforeach
                                     </select>
-                                    @error('file_type_id') <span class="text-danger small">{{ $message }}</span> @enderror
+                                    @error('file_type_id') <span class="text-danger small">{{ $message }}</span>
+                                    @enderror
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="form-group-custom">
                                     <label for="file_name">File Name</label>
-                                    <input type="text" wire:model="file_name" id="file_name" class="form-control" placeholder="Optional custom name">
+                                    <input type="text" wire:model="file_name" id="file_name" class="form-control"
+                                        placeholder="File.pdf">
                                     @error('file_name') <span class="text-danger small">{{ $message }}</span> @enderror
                                 </div>
                             </div>
                         </div>
 
                         <!-- Error boundary for JS compilation -->
-                        @error('compiledFile') 
-                            <div class="alert alert-danger p-2 small mt-2">{{ $message }}</div> 
+                        @error('compiledFile')
+                            <div class="alert alert-danger p-2 small mt-2">{{ $message }}</div>
                         @enderror
 
-                        <input type="file" id="uploaded_files" multiple accept=".pdf, .jpg, .jpeg, .png" style="display: none;">
+                        <input type="file" id="uploaded_files" multiple accept=".pdf, .jpg, .jpeg, .png"
+                            style="display: none;">
 
                         <!-- Dynamic Metadata (Placeholder for JS generation) -->
                         <div id="dynamic_metadata_container" class="row mb-3" wire:ignore></div>
 
                         <!-- Drag and Drop Zone -->
-                        <div class="file-upload-dropzone position-relative" 
-                             id="dropzone_files"
-                             onclick="document.getElementById('uploaded_files').click()"
-                             ondragover="event.preventDefault(); this.style.borderColor='var(--dost-main-blue)';"
-                             ondragleave="this.style.borderColor='';"
-                             ondrop="handleDrop(event)">
+                        <div class="file-upload-dropzone position-relative" id="dropzone_files"
+                            onclick="document.getElementById('uploaded_files').click()"
+                            ondragover="event.preventDefault(); this.style.borderColor='var(--dost-main-blue)';"
+                            ondragleave="this.style.borderColor='';" ondrop="__handleDrop(event)">
                             <i class="ph ph-cloud-arrow-up upload-icon"></i>
                             <div class="upload-text">Click or drag files to add more</div>
                             <div class="upload-hint">Supports PDF, JPG, PNG</div>
@@ -68,7 +71,9 @@
 
                         <!-- Added Files List -->
                         <div id="added_files_container" style="display: none;" wire:ignore>
-                            <label style="font-weight: 600; font-size: 0.85rem; color: #495057; margin-bottom: 0.5rem; display: block;">Source Files</label>
+                            <label
+                                style="font-weight: 600; font-size: 0.85rem; color: #495057; margin-bottom: 0.5rem; display: block;">Source
+                                Files</label>
                             <div id="added_files_list" class="added-files-list"></div>
                         </div>
 
@@ -108,6 +113,7 @@
         const previewContainer = document.getElementById('image_preview_container');
         const previewWrapper = document.getElementById('preview-grid-wrapper');
         const form = document.getElementById('file_upload_form');
+        const dropzone = document.getElementById('dropzone_files');
         const submitBtn = document.getElementById('submit_btn');
 
         let isCompiling = false;
@@ -124,6 +130,17 @@
             });
         }
 
+        // if (!dropzone) {
+        //     console.error('Dropzone element not found!');
+        //     return;
+        // } else {
+        //     dropzone.addEventListener('ondrop', function (event) {
+        //         handleDrop(event);
+        //     });
+        //     console.log("Dropzone event listener is added!")
+        // }
+
+
         // Insert the metadata logic
         /**
          * Add a new div for the new metadata fields
@@ -132,7 +149,7 @@
          * 
          * addEventListener('change', generateMetadataFields);
          */
-        async function getMetadataFields(selectedTypeId = null){
+        async function getMetadataFields(selectedTypeId = null) {
             if (!metadataContainer) return;
             metadataContainer.innerHTML = '';
 
@@ -146,7 +163,7 @@
 
             let metadata = fileType['metadata_template'];
             if (typeof metadata === 'string') {
-                try { metadata = JSON.parse(metadata); } catch(e) { metadata = []; }
+                try { metadata = JSON.parse(metadata); } catch (e) { metadata = []; }
             }
 
             if (!Array.isArray(metadata)) return;
@@ -174,7 +191,7 @@
                 wrapper.appendChild(label);
 
                 const inputName = `metadata[${field.field_name}]`;
-                
+
                 if (field.datatype === 'enum' && Array.isArray(field.values)) {
                     const select = document.createElement('select');
                     select.name = inputName;
@@ -207,7 +224,7 @@
                     select.id = 'meta_' + field.field_name;
                     select.className = 'form-select';
                     if (field.required !== false) select.required = true;
-                    
+
                     const loadingOpt = document.createElement('option');
                     loadingOpt.value = "";
                     loadingOpt.textContent = `Loading ${field.label}...`;
@@ -233,7 +250,7 @@
                             data.forEach(item => {
                                 const opt = document.createElement('option');
                                 opt.value = item.id;
-                                opt.textContent = item.name || `ID: ${item.id}`; 
+                                opt.textContent = item.name || `ID: ${item.id}`;
                                 if (prefill_data != null && item.id == prefill_data) {
                                     opt.selected = true;
                                 }
@@ -251,7 +268,7 @@
                     input.className = 'form-control';
                     if (field.required !== false) input.required = true;
                     input.placeholder = `Enter ${field.label || field.field_name}`;
-                    
+
                     if (field.datatype === 'int' || field.datatype === 'integer' || field.datatype === 'number') {
                         input.type = 'number';
                     } else if (field.datatype === 'date') {
@@ -272,7 +289,7 @@
 
         // Listen for DOM select change
         if (fileTypeSelect) {
-            fileTypeSelect.addEventListener('change', function(e) {
+            fileTypeSelect.addEventListener('change', function (e) {
                 getMetadataFields(e.target.value);
             });
         }
@@ -285,11 +302,11 @@
         }
 
         // Prevent default browser behavior on file drop
-        window.addEventListener('dragover', function(e) {
+        window.addEventListener('dragover', function (e) {
             e.preventDefault();
         }, false);
 
-        window.addEventListener('drop', function(e) {
+        window.addEventListener('drop', function (e) {
             e.preventDefault();
         }, false);
 
@@ -306,9 +323,10 @@
             const dt = event.dataTransfer;
             if (!dt || !dt.files || dt.files.length === 0) return;
 
+            console.log(Array.from(dt.files));
             processFiles(Array.from(dt.files));
         }
-        window.handleDrop = handleDrop;
+        window.__handleDrop = handleDrop
 
         // Reads files and renders each page of a PDF or an image to the paper container
         function processFiles(files) {
@@ -318,18 +336,18 @@
 
             files.forEach(file => {
                 const fileId = 'file_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-                
+
                 addFileToListUI(file.name, fileId);
 
                 if (file.type.startsWith('image/')) {
                     const reader = new FileReader();
-                    reader.onload = function(event) {
+                    reader.onload = function (event) {
                         createImageCard(event.target.result, fileId);
                     };
                     reader.readAsDataURL(file);
                 } else if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
                     const reader = new FileReader();
-                    reader.onload = function(event) {
+                    reader.onload = function (event) {
                         segmentAndPreviewPDF(event.target.result, fileId);
                     };
                     reader.readAsArrayBuffer(file);
@@ -337,7 +355,7 @@
             });
         }
 
-        fileInput.addEventListener('change', function(e) {
+        fileInput.addEventListener('change', function (e) {
             processFiles(Array.from(e.target.files));
             fileInput.value = ''; // Reset to allow re-upload
         });
@@ -354,10 +372,10 @@
 
             const infoDiv = document.createElement('div');
             infoDiv.className = 'file-info';
-            
+
             const icon = document.createElement('i');
             icon.className = fileName.endsWith('.pdf') ? 'ph ph-file-pdf' : 'ph ph-image';
-            
+
             const nameSpan = document.createElement('span');
             nameSpan.textContent = fileName;
 
@@ -369,7 +387,7 @@
             deleteBtn.type = 'button';
             deleteBtn.title = 'Remove File';
             deleteBtn.innerHTML = '<i class="ph ph-trash"></i>';
-            deleteBtn.onclick = function() {
+            deleteBtn.onclick = function () {
                 item.remove();
                 const cards = previewContainer.querySelectorAll(`.preview-card-item[data-file-id="${fileId}"]`);
                 cards.forEach(card => card.remove());
@@ -415,18 +433,18 @@
             meta.className = 'preview-meta';
             const badge = document.createElement('span');
             badge.className = 'page-badge';
-            
+
             meta.appendChild(badge);
 
             card.appendChild(mediaContainer);
             card.appendChild(meta);
-            
+
             previewContainer.appendChild(card);
             updatePreviewNumbers();
         }
 
         // Function to generate the card for PDFs in the paper container
-        async function segmentAndPreviewPDF(pdfArrayBuffer, fileId){
+        async function segmentAndPreviewPDF(pdfArrayBuffer, fileId) {
             if (typeof window.pdfjsLib !== 'undefined') {
                 window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
             }
@@ -477,7 +495,7 @@
 
                 card.appendChild(mediaContainer);
                 card.appendChild(meta);
-                
+
                 previewContainer.appendChild(card);
             }
             updatePreviewNumbers();
@@ -486,7 +504,7 @@
         // Updates the page numbers in the paper container and the file list in the side bar
         function updatePreviewNumbers() {
             const cards = previewContainer.querySelectorAll('.preview-card-item');
-            
+
             cards.forEach((card, index) => {
                 const badge = card.querySelector('.page-badge');
                 if (badge) {
@@ -496,7 +514,7 @@
 
             const list = document.getElementById('added_files_list');
             const container = document.getElementById('added_files_container');
-            
+
             if (list.children.length === 0) {
                 container.style.display = 'none';
             }
@@ -552,10 +570,10 @@
             return canvas.toDataURL('image/jpeg', quality);
         }
 
-        form.addEventListener('submit', async function(e) {
+        form.addEventListener('submit', async function (e) {
             e.preventDefault();
             if (isCompiling) return;
-            
+
             const cards = previewContainer.querySelectorAll('.preview-card-item');
 
             // Function to gather metadata inputs from DOM
@@ -587,7 +605,7 @@
                 // PDF Compilation
                 const { jsPDF } = window.jspdf;
                 if (!jsPDF) throw new Error("The jsPDF library failed to load.");
-                
+
                 let doc = null;
 
                 for (let i = 0; i < cards.length; i++) {
@@ -634,20 +652,20 @@
 
                     const x = (pageWidth - imgWidth) / 2;
                     const y = (pageHeight - imgHeight) / 2;
-                    
+
                     doc.addImage(compressedImgData, "JPEG", x, y, imgWidth, imgHeight, undefined, 'NONE');
                 }
 
                 if (!doc) throw new Error("No pages could be compiled into the PDF.");
 
                 const pdfBlob = doc.output('blob');
-                
+
                 // Creates a destined URL to view the file, debugging whether the PDF is being compiled properly
                 // const blobUrl = URL.createObjectURL(pdfBlob);
-                
+
                 // Open compiled PDF blob preview in a new browser tab for inspection
                 // window.open(blobUrl, '_blank');
-                
+
                 let customName = $wire.get('file_name');
                 if (!customName || customName.trim() === '') customName = 'compiled_document';
                 const finalName = customName.endsWith('.pdf') ? customName : `${customName}.pdf`;
@@ -658,7 +676,7 @@
                 // Convert PDF Blob to Base64 data URL and send directly to Livewire backend
                 const reader = new FileReader();
                 reader.readAsDataURL(pdfBlob);
-                reader.onloadend = async function() {
+                reader.onloadend = async function () {
                     try {
                         const base64Data = reader.result;
                         console.log('Sending compiled PDF base64 payload to server...', `size: ${pdfBlob.size}`);

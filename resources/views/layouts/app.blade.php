@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +10,7 @@
     @vite(['resources/css/app.scss', 'resources/js/app.js'])
     @livewireStyles
 </head>
+
 <body class="bg-white">
 
     <div class="d-flex min-vh-100">
@@ -31,29 +33,29 @@
         </div>
     </div>
 
-    @livewireScripts
+    @livewireScriptConfig
 
     <!---------------------------------------------------->
     <!-- PLACE THE SWAL SESSION LISTENER HERE            -->
     <!---------------------------------------------------->
     @if (session()->has('swal_success'))
         <script>
-        document.addEventListener('DOMContentLoaded', triggerSessionSwal);
-        document.addEventListener('livewire:navigated', triggerSessionSwal);
+            document.addEventListener('DOMContentLoaded', triggerSessionSwal);
+            document.addEventListener('livewire:navigated', triggerSessionSwal);
 
-        function triggerSessionSwal() {
-            @if (session()->has('swal_success'))
-                Swal.fire({
-                    title: 'Success!',
-                    text: "{{ session('swal_success') }}",
-                    icon: 'success',
-                    timer: 3000,
-                    timerProgressBar: true,
-                    showConfirmButton: true,
-                    confirmButtonText: "Close"
-                });
-            @endif
-        }
+            function triggerSessionSwal() {
+                @if (session()->has('swal_success'))
+                    Swal.fire({
+                        title: 'Success!',
+                        text: "{{ session('swal_success') }}",
+                        icon: 'success',
+                        timer: 3000,
+                        timerProgressBar: true,
+                        showConfirmButton: true,
+                        confirmButtonText: "Close"
+                    });
+                @endif
+            }
         </script>
     @endif
 
@@ -63,4 +65,5 @@
     <x-notification-toast />
 
 </body>
+
 </html>

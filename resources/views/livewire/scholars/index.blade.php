@@ -1,9 +1,34 @@
+<!-- 
+FOR THE DEVELOPER:
+
+files/index.blade.php is a blade file that handles the display of scholar folders
+(the folder displaying the year and is a toggable similar to a dropdown), together with 
+scholar cards (mini cards that contain the scholars' basic information) nested within the 
+scholar folders.
+
+Functions of the file:
+
+- Bladefile
+    - HTML rendering of scholar cards
+
+- Javascript
+    - Selection of scholars (for batch downloading and moving)
+    - Setting up the listeners of the scholars when their html is loaded
+
+Associated files:
+- Livewire/Scholars/Index.php: Contains the server logic of querying 
+    the scholar information.
+
+
+-->
+
 <x-slot name="header">
     <div class="d-flex justify-content-between align-items-center">
         <h2 class="h4 mb-0 fw-semibold">
             {{ __('Scholars Directory') }}
         </h2>
-        <a href="{{ route('scholars.create') }}" class="btn btn-info text-white px-4 py-2 rounded-pill fw-semibold shadow-sm d-inline-flex align-items-center">
+        <a href="{{ route('scholars.create') }}"
+            class="btn btn-info text-white px-4 py-2 rounded-pill fw-semibold shadow-sm d-inline-flex align-items-center">
             <i class="ph ph-user-plus me-2 fs-5"></i> Add Scholar
         </a>
     </div>
@@ -14,7 +39,8 @@
         {{-- Page Header --}}
         <div class="scholars-page__header d-flex justify-content-between align-items-center mb-4">
             <h1>{{ __('Scholars File List') }}</h1>
-            <a href="{{ route('scholars.create') }}" class="btn btn-info text-white px-4 py-2 rounded-pill fw-semibold shadow-sm d-inline-flex align-items-center">
+            <a href="{{ route('scholars.create') }}"
+                class="btn btn-info text-white px-4 py-2 rounded-pill fw-semibold shadow-sm d-inline-flex align-items-center">
                 <i class="ph ph-user-plus me-2 fs-5"></i> Add Scholar
             </a>
         </div>
@@ -23,18 +49,12 @@
         <div class="scholars-search-row">
             <div class="scholars-search-input-group">
                 <i class="ph ph-magnifying-glass scholars-search-icon"></i>
-                <input 
-                    wire:model.live.debounce.250ms="search" 
-                    type="text" 
-                    class="scholars-search-input" 
-                    placeholder="Search Scholar"
-                >
+                <input wire:model.live.debounce.250ms="search" type="text" class="scholars-search-input"
+                    placeholder="Search Scholar">
             </div>
 
-            <button 
-                type="button" 
-                class="scholars-select-all-btn">
-               <i id="selectAllIcon" class="ph ph-square"></i>
+            <button type="button" class="scholars-select-all-btn">
+                <i id="selectAllIcon" class="ph ph-square"></i>
             </button>
         </div>
 
@@ -45,86 +65,83 @@
             </button>
             <span class="batch-count-label"></span>
             <div class="batch-action-icons">
-                <button type="button" class="batch-icon-btn" title="Print Scholar(s)" hidden><i class="ph ph-printer"></i></button>
-                <button type="button" class="batch-icon-btn" title="Download Scholar(s)"><i class="ph ph-download-simple"></i></button>
-                <button type="button" class="batch-icon-btn" title="Move Scholar(s)"><i class="ph ph-file-arrow-up"></i></button>
-                <button type="button" class="batch-icon-btn" title="Delete Scholar(s)"><i class="ph ph-trash"></i></button>
+                <button type="button" class="batch-icon-btn" title="Print Scholar(s)" hidden><i
+                        class="ph ph-printer"></i></button>
+                <button type="button" class="batch-icon-btn" title="Download Scholar(s)"><i
+                        class="ph ph-download-simple"></i></button>
+                <button type="button" class="batch-icon-btn" title="Move Scholar(s)"><i
+                        class="ph ph-file-arrow-up"></i></button>
+                <button type="button" class="batch-icon-btn" title="Delete Scholar(s)"><i
+                        class="ph ph-trash"></i></button>
             </div>
         </div>
 
         {{-- Year Folders Stack --}}
         <div class="year-folders-stack">
             @foreach($groupedScholars as $year => $scholarsInYear)
-                @php
-                    $isExpanded = in_array((string)$year, $expandedYears, true);
-                @endphp
-
-                <div class="year-folder-item">
-                    <div class="year-folder-header {{ $isExpanded ? 'year-folder-header--expanded' : '' }}" wire:click="toggleYear('{{ $year }}')" data-year-header="{{ $year }}">
+                <div class="year-folder-item" x-data="{ open: false }" wire:key="year-folder-{{ $year }}">
+                    <div class="year-folder-header" @click="open = ! open" data-year-header="{{ $year }}">
                         <div class="year-folder-tab">
                             <span class="year-folder-title">{{ $year }}</span>
                         </div>
 
-                        <!-- Added a matching data attribute to the checkbox -->
-                        <input type="checkbox" 
-                            class="year-folder-checkbox" 
-                            data-year-checkbox="{{ $year }}">
+                        <input type="checkbox" class="year-folder-checkbox" data-year-checkbox="{{ $year }}" @click.stop>
                     </div>
 
-                    @if($isExpanded)
-                        <div class="year-folder-body">
-                            @if($scholarsInYear->isEmpty())
-                                <div class="text-center text-muted py-4">
-                                    <i class="ph ph-folder-open display-6 mb-2 text-secondary"></i>
-                                    <p class="mb-0 fs-6">No scholars found for year {{ $year }}.</p>
-                                </div>
-                            @else
-                                <div class="scholars-grid">
-                                    @foreach($scholarsInYear as $scholar)
-                                        @php
-                                            $statusName = $scholar->clearanceStatus?->name ?? 'Not Cleared';
-                                            $isCleared = in_array($statusName, ['Clear', 'Cleared']);
-                                        @endphp
+                    <div x-show="open" x-cloak class="year-folder-body">
+                        @if($scholarsInYear->isEmpty())
+                            <div class="text-center text-muted py-4">
+                                <i class="ph ph-folder-open display-6 mb-2 text-secondary"></i>
+                                <p class="mb-0 fs-6">No scholars found for year {{ $year }}.</p>
+                            </div>
+                        @else
+                            <div class="scholars-grid">
+                                @foreach($scholarsInYear as $scholar)
+                                    @php
+                                        $statusName = $scholar->clearanceStatus?->name ?? 'Not Cleared';
+                                        $isCleared = in_array($statusName, ['Clear', 'Cleared']);
+                                    @endphp
 
-                                        {{-- 
-                                        data-scholar_selected: A boolean to determine if the scholar was selected (similar to how GDrives folders are selected by single clicking or right clicking on it). When it is true, it will display the batch action toolbar at the top of the page.
+                                    {{--
+                                    data-scholar_selected: A boolean to determine if the scholar was selected (similar to how
+                                    GDrives folders are selected by single clicking or right clicking on it). When it is true, it
+                                    will display the batch action toolbar at the top of the page.
 
-                                        openScholar: Calls on to the scholar-drawer.blade file's openDrawer() function to display the side panel of the scholar's information.
-                                        --}}
-                                        <div class="scholar-grid-card 
-                                            @if(in_array($scholar->id, $selectedScholarIds)) 
-                                                border-2 border-accent 
-                                            @endif"
-                                            data-scholar_id="{{ $scholar->id }}"
-                                            data-scholar_selected="false"
-                                            wire:click="openScholar({{ $scholar->id }})">
-                                            <div class="scholar-grid-card__header">
-                                                <h3 class="scholar-name">
-                                                    {{ $scholar->last_name }}, {{ $scholar->first_name }} {{ $scholar->middle_name ? substr($scholar->middle_name, 0, 1) . '.' : '' }} {{ $scholar->generational_suffix }}
-                                                </h3>
-                                                <span class="badge {{ $isCleared ? 'badge-status-cleared' : 'badge-status-not-cleared' }}">{{ $statusName }}</span>
+                                    openScholar: Calls on to the scholar-drawer.blade file's openDrawer() function to display the
+                                    side panel of the scholar's information.
+                                    --}}
+                                    <div class="scholar-grid-card" x-data="{scholar_selected : false}"
+                                        data-scholar_id={{ $scholar->id }} data-scholar_selected="false"
+                                        wire:click="openScholar({{ $scholar->id }})">
+                                        <div class="scholar-grid-card__header">
+                                            <h3 class="scholar-name">
+                                                {{ $scholar->last_name }}, {{ $scholar->first_name }}
+                                                {{ $scholar->middle_name ? substr($scholar->middle_name, 0, 1) . '.' : '' }}
+                                                {{ $scholar->generational_suffix }}
+                                            </h3>
+                                            <span
+                                                class="badge {{ $isCleared ? 'badge-status-cleared' : 'badge-status-not-cleared' }}">{{ $statusName }}</span>
+                                        </div>
+
+                                        <div class="scholar-grid-card__spas">
+                                            SPAS ID: {{ $scholar->spas_no ? $scholar->spas_no : "—"}}
+                                        </div>
+
+                                        <div class="scholar-grid-card__meta-grid">
+                                            <div class="scholar-meta-sub">
+                                                <label>Scholarship Program</label>
+                                                <span>{{ $scholar->scholarshipProgram?->name ?? 'RA 10612' }}</span>
                                             </div>
-
-                                            <div class="scholar-grid-card__spas">
-                                                SPAS ID: {{ $scholar->spas_no ?? $scholar->spas_no }}
-                                            </div>
-
-                                            <div class="scholar-grid-card__meta-grid">
-                                                <div class="scholar-meta-sub">
-                                                    <label>Scholarship Program</label>
-                                                    <span>{{ $scholar->scholarshipProgram?->name ?? 'RA 10612' }}</span>
-                                                </div>
-                                                <div class="scholar-meta-sub">
-                                                    <label>Scholarship Program Type</label>
-                                                    <span>{{ $scholar->scholarshipProgramType?->name ?? 'DOST - SEI Undergraduate Scholarship' }}</span>
-                                                </div>
+                                            <div class="scholar-meta-sub">
+                                                <label>Scholarship Program Type</label>
+                                                <span>{{ $scholar->scholarshipProgramType?->name ?? 'DOST - SEI Undergraduate Scholarship' }}</span>
                                             </div>
                                         </div>
-                                    @endforeach
-                                </div>
-                            @endif
-                        </div>
-                    @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
                 </div>
             @endforeach
         </div>
@@ -137,6 +154,17 @@
 
 @script
 <script>
+    Alpine.data("scholarManager", () => {
+
+    });
+
+    /**
+     *  Data requested from the server:
+     * return view('livewire.scholars.index', [
+            'groupedScholars' => $groupedScholars,
+        ])->layout('layouts.app');
+     * */
+
     let groupedScholars = @js($groupedScholars);
 
     let totalScholarsLoaded = 0;
@@ -152,9 +180,9 @@
     // HELPER FUNCTIONS TO HANDLE THE SELECTION LOGIC
     // ==============================================
     function appendScholarId(year, scholarId, willCache = false, updateHTMLElements = true) {
-        if (!selectedScholars[year].includes(scholarId)){
-            selectedScholars[year].push(scholarId);
-            if (groupedScholars[year].length === selectedScholars[year].length) 
+        if (!selectedScholars[year].includes(parseInt(scholarId))) {
+            selectedScholars[year].push(parseInt(scholarId));
+            if (groupedScholars[year].length === selectedScholars[year].length)
                 helpYearSelectedState(year, true);
             if (updateHTMLElements === true)
                 updateScholarRelatedHTMLElements(willCache);
@@ -163,9 +191,9 @@
             return false;
     }
 
-    function removeScholarId(year, scholarId, willCache,updateHTMLElements) {
-        if (selectedScholars[year].includes(scholarId)){
-            selectedScholars[year].splice(selectedScholars[year].indexOf(scholarId), 1);
+    function removeScholarId(year, scholarId, willCache, updateHTMLElements) {
+        if (selectedScholars[year].includes(parseInt(scholarId))) {
+            selectedScholars[year].splice(selectedScholars[year].indexOf(parseInt(scholarId)), 1);
             helpYearSelectedState(year, false);
             updateScholarRelatedHTMLElements(true);
             return true;
@@ -173,10 +201,10 @@
             return false;
     }
 
-    function handleFolderCheckbox(scholarYear){
+    function handleFolderCheckbox(scholarYear) {
         const checkboxElement = document.querySelector(`.year-folder-checkbox[data-year-checkbox="${scholarYear}"]`);
-        
-        if (!checkboxElement){
+
+        if (!checkboxElement) {
             console.error("Unable to find the checkbox element. Please refresh the page.", checkboxElement)
             return;
         }
@@ -191,9 +219,9 @@
      * Appends all the scholars in the current scholar year.
      */
     function appendScholarYear(scholarYear, willCache = false, willUpdateHTMLElements = true) {
-        if (selectedScholars[scholarYear]){
+        if (selectedScholars[scholarYear]) {
             // console.log(groupedScholars[scholarYear]);
-            for (const [year, scholar] of Object.entries(groupedScholars[scholarYear])){
+            for (const [year, scholar] of Object.entries(groupedScholars[scholarYear])) {
                 // console.log('Appended another scholar:', scholar.id);
                 appendScholarId(scholarYear, scholar.id, false, false);
             }
@@ -211,12 +239,12 @@
      * Calls the removeScholarYear() helper function for each scholar year.
      */
     function removeScholarYear(scholarYear, willCache = false, willUpdateHTMLElements = true) {
-        if (selectedScholars[scholarYear]){
+        if (selectedScholars[scholarYear]) {
             selectedScholars[scholarYear] = [];
 
             if (willUpdateHTMLElements === true)
                 updateScholarRelatedHTMLElements(willCache);
-                
+
             return true;
         } else
             return false;
@@ -232,13 +260,13 @@
         updateScholarRelatedHTMLElements(true);
     }
 
-    function deselectAll () {
+    function deselectAll() {
         for (const [key, value] of Object.entries(groupedScholars))
             removeScholarYear(key, false, false);
         updateScholarRelatedHTMLElements(true);
     }
 
-    function handleSelectAllBtn(){
+    function handleSelectAllBtn() {
         console.log('handling select all button.', areAllScholarsSelected())
         if (areAllScholarsSelected())
             deselectAll();
@@ -256,13 +284,13 @@
      * Helper function to set the folder to selected or not,
      * Called by the appendScholarId() and appendScholarYear() function to control the frontend look of a folder being selected.
      */
-    function helpYearSelectedState(year, isChecked = null){
+    function helpYearSelectedState(year, isChecked = null) {
         let folderHeader = document.querySelector(`.year-folder-header[data-year-header="${year}"]`);
         // console.log(folderHeader)
         let checkboxElement = folderHeader.querySelector(`.year-folder-checkbox[data-year-checkbox="${year}"]`);
         // console.log(checkboxElement)
 
-        if (!folderHeader || !checkboxElement){
+        if (!folderHeader || !checkboxElement) {
             console.error('Unable to find the folder element or checkbox.', folderHeader, checkboxElement);
             return;
         }
@@ -281,18 +309,18 @@
         }
     }
 
-    function helpAllSelectedState(){
+    function helpAllSelectedState() {
         const selectAllBtn = document.querySelector('.scholars-select-all-btn');
         const selectAllIcon = selectAllBtn.querySelector('#selectAllIcon');
 
-        if (!selectAllBtn || !selectAllIcon){
+        if (!selectAllBtn || !selectAllIcon) {
             console.error('Unable to find select all button or icon.', selectAllBtn, selectAllIcon);
             return;
         }
 
         console.log('The checkbox is currently ', areAllScholarsSelected());
 
-        if (areAllScholarsSelected()){
+        if (areAllScholarsSelected()) {
             selectAllBtn.classList.add('scholars-select-all-btn--checked');
             selectAllBtn.title = 'Deselect All Years';
             selectAllIcon.classList.remove('ph-square');
@@ -305,24 +333,24 @@
         }
     }
 
-    function updateScholarBatchBar(){
+    function updateScholarBatchBar() {
         const batchBar = document.querySelector('.scholars-batch-bar');
-        const batchCountLabel = batchBar.querySelector('.batch-count-label'); 
-        
-        if (!batchBar || !batchCountLabel){
+        const batchCountLabel = batchBar.querySelector('.batch-count-label');
+
+        if (!batchBar || !batchCountLabel) {
             console.error('Unable to find scholar batch bar or scholar batch label.', batchBar, batchCountLabel);
             return;
         }
 
         console.log('Preparing the batch bar.', totalScholarsSelected);
 
-        if (totalScholarsSelected > 1){
+        if (totalScholarsSelected > 1) {
             batchBar.hidden = false;
             batchCountLabel.textContent = `${totalScholarsSelected} scholars selected.`;
-        } else if (totalScholarsSelected === 1){
+        } else if (totalScholarsSelected === 1) {
             batchBar.hidden = false;
             batchCountLabel.textContent = '1 scholar selected.';
-        } else if (totalScholarsSelected === 0){
+        } else if (totalScholarsSelected === 0) {
             batchBar.hidden = true;
             batchCountLabel.textContent = 'No scholars selected.';
         }
@@ -331,16 +359,16 @@
     /**
      * Function that will (FINISH THIS)
      */
-    function updateScholarRelatedHTMLElements(willCache = false){
+    function updateScholarRelatedHTMLElements(willCache = false) {
         if (willCache)
             localStorage.setItem('selectedScholars', JSON.stringify(selectedScholars));
 
         totalScholarsLoaded = totalScholarsSelected = 0;
-        for (const [year, scholarIds] of Object.entries(selectedScholars)){
+        for (const [year, scholarIds] of Object.entries(selectedScholars)) {
             totalScholarsSelected += selectedScholars[year].length;
             totalScholarsLoaded += groupedScholars[year].length;
 
-            if(scholarIds?.length === groupedScholars[year].length)
+            if (scholarIds?.length === groupedScholars[year].length)
                 helpYearSelectedState(year, true);
             else
                 helpYearSelectedState(year, false);
@@ -354,10 +382,10 @@
     // ==============================================
     // FUNCTIONS TO HANDLE THE SCHOLAR CARD & YEAR FOLDER
     // ==============================================
-    
+
     let debounceTimer = null;
 
-    if (!$wire.hasEventListener){
+    if (!$wire.hasEventListener) {
         document.addEventListener('contextmenu', async function (event) {
             const scholar = event.target.closest('.scholar-grid-card');
             const yearFolder = event.target.closest('.year-folder-item');
@@ -372,7 +400,7 @@
 
             if (scholar.getAttribute('data-scholar_selected') === 'true') {
                 result = removeScholarId(scholarYear, scholarId);
-                if (result === false){
+                if (result === false) {
                     console.error(`Unable to remove scholar ID ${scholarId} from the list of ${scholarYear} scholars.`);
                     return;
                 }
@@ -380,8 +408,8 @@
                 scholar.setAttribute('data-scholar_selected', 'false');
                 scholar.classList.remove('border-2', 'border-accent');
             } else {
-                result = appendScholarId(scholarYear, scholarId, true)
-                if (result === false){
+                result = appendScholarId(scholarYear, scholarId, true);
+                if (result === false) {
                     console.error(`Error in appending the scholar ID ${scholarId} to the list of ${scholarYear} scholars.`);
                     return;
                 }
@@ -392,7 +420,7 @@
             }
         });
 
-        // document.addEventListener('onchange', function(event){
+        // document.addEventListener('onchange', function (event) {
         //     console.log('Test');
         //     updateUIOfSelectedScholarCards();
         // });
@@ -402,18 +430,19 @@
         console.log('Document event listener for the scholar selection already exists.');
     }
 
-    function loadSelectedScholars(){
+    function loadSelectedScholars() {
         // Instantiates the selectedScholarsKey
-        for (const [key, value] of Object.entries(groupedScholars)){
+        for (const [key, value] of Object.entries(groupedScholars)) {
             selectedScholars[key] = [];
         }
 
-        const cachedSelectedScholars = JSON.parse(localStorage.getItem('selectedScholars'));
-        
+        // const cachedSelectedScholars = JSON.parse(localStorage.getItem('selectedScholars'));
+        const cachedSelectedScholars = null;
+
         // Checks if there is an existing cache of selected scholars
         if (cachedSelectedScholars && Object.keys(cachedSelectedScholars).length == Object.keys(groupedScholars).length) {
-            for (const [year, scholarIds] of Object.entries(cachedSelectedScholars)){
-                for (const scholarId of scholarIds){
+            for (const [year, scholarIds] of Object.entries(cachedSelectedScholars)) {
+                for (const scholarId of scholarIds) {
                     appendScholarId(year, scholarId, false, false);
                 }
             }
@@ -425,23 +454,23 @@
         console.log("Cached Scholars: \n", localStorage.getItem('selectedScholars'));
     }
 
-    function updateUIOfSelectedScholarCards(){
+    function updateUIOfSelectedScholarCards() {
         // Resets the UI of all loaded scholar grid cards.
-        for (const scholarGridCard of document.querySelectorAll(`.scholar-grid-card`)){
+        for (const scholarGridCard of document.querySelectorAll(`.scholar-grid-card`)) {
             scholarGridCard.setAttribute('data-scholar_selected', 'false');
             scholarGridCard.classList.remove('border-2', 'border-accent');
         }
 
-        for (const [year, scholarIds] of Object.entries(selectedScholars)){
+        for (const [year, scholarIds] of Object.entries(selectedScholars)) {
             // console.log(`Scholar IDs for the year ${year}: `, scholarIds);
 
             if (scholarIds.length === 0)
                 continue;
 
-            for (const scholarId of scholarIds){
+            for (const scholarId of scholarIds) {
                 const scholarCard = document.querySelector(`.scholar-grid-card[data-scholar_id="${scholarId}"]`);
 
-                if (!scholarCard){
+                if (!scholarCard) {
                     // console.warn(`Unable to find the scholar card for scholar ID ${scholarId}.`);
                     continue;
                 }
@@ -455,13 +484,13 @@
     /**
      * Initializes the HTML Document Object Model (DOM) event listeners for the scholar selection feature.
      */
-    function initializeHTMLListeners(){
+    function initializeHTMLListeners() {
         const selectAllButton = document.querySelector('.scholars-select-all-btn');
 
         if (!selectAllButton)
             console.error('Unable to find the select all button.')
         else {
-            selectAllButton.addEventListener('click', function(event){
+            selectAllButton.addEventListener('click', function (event) {
                 handleSelectAllBtn();
             })
         }
@@ -471,16 +500,16 @@
         if (!deselectAllButton)
             console.error('Unable to find the deselect all button.')
         else {
-            deselectAllButton.addEventListener('click', function(event){
+            deselectAllButton.addEventListener('click', function (event) {
                 deselectAll();
             })
         }
 
         // Method to update the selected cards after opening a folder.
-        for (const folderHeader of document.querySelectorAll('.year-folder-header')){
-            folderHeader.addEventListener('click', function(event){
+        for (const folderHeader of document.querySelectorAll('.year-folder-header')) {
+            folderHeader.addEventListener('click', function (event) {
                 let scholarYear = folderHeader.getAttribute('data-year-header')
-                
+
                 // How to add a checker or wait logic that checks if the HTML code was rendered?
 
                 updateScholarRelatedHTMLElements();
@@ -489,8 +518,8 @@
         }
 
         // Initialize event listeners for all scholar year folders.
-        for (const folderCheckbox of document.querySelectorAll('.year-folder-checkbox')){
-            folderCheckbox.addEventListener('click', function(event){
+        for (const folderCheckbox of document.querySelectorAll('.year-folder-checkbox')) {
+            folderCheckbox.addEventListener('click', function (event) {
                 event.stopPropagation();
                 console.log('Scholar Year Folder Checkbox pressed.')
                 const scholarYear = this.getAttribute('data-year-checkbox');
@@ -502,7 +531,7 @@
         if (!printScholarBtn)
             console.error('Unable to find the print button.', printScholarBtn);
         else {
-            printScholarBtn.addEventListener('click', function(event){
+            printScholarBtn.addEventListener('click', function (event) {
                 $wire.printScholars(getCompressedScholarsSelected());
                 deselectAll();
             })
@@ -512,7 +541,7 @@
         if (!downloadScholarBtn)
             console.error('Unable to find the download button.', downloadScholarBtn);
         else {
-            downloadScholarBtn.addEventListener('click', function(event){
+            downloadScholarBtn.addEventListener('click', function (event) {
                 $wire.downloadScholars(getCompressedScholarsSelected());
             })
         }
@@ -521,7 +550,7 @@
         if (!moveScholarBtn)
             console.error('Unable to find the move button.', moveScholarBtn);
         else {
-            moveScholarBtn.addEventListener('click', function(event){
+            moveScholarBtn.addEventListener('click', function (event) {
                 $wire.moveScholars(getCompressedScholarsSelected());
             })
         }
@@ -530,13 +559,13 @@
         if (!deleteScholarBtn)
             console.error('Unable to find the delete button.', deleteScholarBtn);
         else {
-            deleteScholarBtn.addEventListener('click', function(event){
+            deleteScholarBtn.addEventListener('click', function (event) {
                 $wire.deleteScholars(getCompressedScholarsSelected());
             })
         }
     }
 
-    function instantiateElementsAndVariables(){
+    function instantiateElementsAndVariables() {
         initializeHTMLListeners();
         loadSelectedScholars();
         updateScholarRelatedHTMLElements(false);
@@ -549,9 +578,9 @@
     // FUNCTIONS TO MANIPULATE THE SELECTED SCHOLAR ID GLOBAL ARRAY.
     // ==============================================
 
-    function getCompressedScholarsSelected(){
+    function getCompressedScholarsSelected() {
         var compressedScholarIds = [];
-        for (const [scholarYear, scholarIds] of Object.entries(selectedScholars)){
+        for (const [scholarYear, scholarIds] of Object.entries(selectedScholars)) {
             for (const scholarId of scholarIds)
                 compressedScholarIds.push(scholarId);
         }
@@ -559,9 +588,9 @@
         return compressedScholarIds;
     }
 
-    function areAllScholarsSelected(){
-        for (const [year, scholars] of Object.entries(groupedScholars)){
-            for (const scholar of scholars){
+    function areAllScholarsSelected() {
+        for (const [year, scholars] of Object.entries(groupedScholars)) {
+            for (const scholar of scholars) {
                 if (!selectedScholars[year].includes(scholar.id))
                     return false;
             }

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Scholars;
 
+use Illuminate\Support\Facades\Cache;
 use App\Models\ClearanceStatus;
 use App\Models\Course;
 use App\Models\Scholar;
@@ -14,32 +15,18 @@ use ZipArchive;
 
 class Index extends Component
 {
-    public bool $hasEventListener = false;
 
+    public bool $hasEventListener = false;
     public string $search = '';
 
     public array $expandedYears = [];
 
-    public array $selectedYears = [];
-    
-    public array $selectedScholarIds = [];
-
     public function mount(): void
     {
-        $firstYear = Scholar::query()->distinct()->pluck('year_of_award')->sortDesc()->first();
-        if ($firstYear) {
-            $this->expandedYears[] = (string) $firstYear;
-        }
-    }
-
-    public function toggleYear(string $year): void
-    {
-        if (in_array($year, $this->expandedYears, true)) {
-            $this->expandedYears = array_values(array_diff($this->expandedYears, [$year]));
-        } else {
-            $this->expandedYears[] = $year;
-
-        }
+        // $firstYear = Scholar::query()->distinct()->pluck('year_of_award')->sortDesc()->first();
+        // if ($firstYear) {
+        //     $this->expandedYears[] = (string) $firstYear;
+        // }
     }
 
     public function printScholars(): void{
@@ -67,50 +54,41 @@ class Index extends Component
     public function openScholar($scholarId): void
     {
         $scholarId = (int) $scholarId;
-        $scholar = Scholar::with(['scholarshipType', 'school', 'course', 'region', 'clearanceStatus'])->find($scholarId);
-
-        $scholarData = null;
-        if ($scholar) {
-            $scholarData = [
-                'id' => $scholar->id,
-                'name' => "{$scholar->last_name}, {$scholar->first_name} {$scholar->middle_name}",
-                'spas_id' => $scholar->spas_no,
-                'program' => $scholar->scholarshipType->code ?? ($scholar->scholarshipType->name ?? '—'),
-                'program_type' => $scholar->scholarshipType->name ?? '—',
-                'year_of_award' => $scholar->year_of_award ?? '—',
-                'clearance_date' => $scholar->clearance_date ? $scholar->clearance_date->format('d / m / Y') : '—',
-                'course' => $scholar->course->name ?? '—',
-                'university' => $scholar->school->name ?? '—',
-                'address' => $scholar->barangay ? trim("{$scholar->barangay}, {$scholar->district}", ' ,') : '—',
-                'municipality' => $scholar->municipality ?? '—',
-                'province' => $scholar->province ?? '—',
-                'region' => $scholar->region->name ?? '—',
-                'email' => $scholar->email_address ?? '—',
-                'contact' => $scholar->contact_number ?? '—',
-                'birthdate' => $scholar->birthdate ? $scholar->birthdate->format('m / d / Y') : '—',
-                'sex' => $scholar->sex ?? '—',
-                'status' => $scholar->clearanceStatus->name ?? '—',
-            ];
-        }
-
-        $this->dispatch('open-scholar-drawer', scholarId: $scholarId, scholarData: $scholarData);
+        $this->dispatch('open-scholar-drawer', scholarId: $scholarId);
     }
 
     // Re-rendered to support empty strings
     public function render()
     {
-        $trimmed = trim($this->search);
+        $trimmed = trim(strtolower($this->search));
+
+        /**
+         * Columns being used in each query:
+         * 
+         * Last name
+         * First name
+         * Middle name
+         * Generational suffix (Jr, Sr, II, III, etc.)
+         * SPAS Number (SPAS-2023-00855-02236)
+         * Scholarship Program (RA 10612, RA 7687, etc.)
+         * Scholarship Type (DOST-SEI Undergraduate Scholarship)
+         * Clearance Status
+         * Year of Award
+         */
 
         // Base SQL query
         $sql = '
             SELECT 
-                s.*,
+                s.id,
+                s.last_name,
+                s.first_name,
+                s.middle_name,
+                s.generational_suffix,
+                s.spas_no,
+                s.year_of_award,
                 clearance_statuses.name as clearance_status,
-                schools.name as school,
-                courses.name as course,
                 scholarships.name as scholarship_program,
-                scholarship_types.name as scholarship_program_type,
-                regions.name as region
+                scholarship_types.name as scholarship_program_type
             FROM scholars as s
             INNER JOIN schools ON s.school_id = schools.id
             INNER JOIN scholarship_types ON s.scholarship_type_id = scholarship_types.id
@@ -137,6 +115,8 @@ class Index extends Component
                     OR s.email_address LIKE ? 
                     OR schools.name LIKE ? 
                     OR courses.name LIKE ?
+                    OR regions.name LIKE ?
+                    OR regions.abbreviation LIKE ?
                 )
             ';
             $bindings = array_fill(0, 11, '%'.$trimmed.'%');
@@ -144,8 +124,17 @@ class Index extends Component
 
         $sql .= ' ORDER BY year_of_award DESC, last_name ASC';
 
-        $scholars = Scholar::fromQuery($sql, $bindings);
-
+        if ($trimmed == ""){
+            $cachedArray = Cache::remember("all_scholars", now()->addMinutes(2), function () use ($sql, $bindings) {
+                return Scholar::fromQuery($sql, $bindings)->toArray(); 
+            });
+            $scholars = Scholar::hydrate($cachedArray);
+        } else {
+            $scholars = Cache::remember("search_scholars::" . $trimmed, now()->addMinutes(2), function () use ($sql, $bindings) {
+                return Scholar::fromQuery($sql, $bindings); 
+            });
+        }
+        
         // Group scholars by year_of_award
         $groupedScholars = $scholars->groupBy(function ($scholar) {
             return (string) ($scholar->year_of_award ?? 'Unknown');
@@ -161,8 +150,6 @@ class Index extends Component
         return view('livewire.scholars.index', [
             'groupedScholars' => $groupedScholars,
             'allYears' => $groupedScholars->keys()->toArray(),
-            'schools' => School::orderBy('name', 'asc')->get(),
-            'courses' => Course::orderBy('name', 'asc')->get(),
         ])->layout('layouts.app');
     }
 
