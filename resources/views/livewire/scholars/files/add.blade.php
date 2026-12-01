@@ -27,7 +27,7 @@
                                 <div class="form-group-custom">
                                     <label for="file_type">Document Type <span class="text-danger">*</span></label>
                                     <select wire:model="file_type_id" id="file_type" class="form-select" required>
-                                        <option value="" disabled selected>Select Document Type</option>
+                                        <option value="-1" disabled selected>Select Document Type</option>
                                         @foreach ($this->fileTypes as $fileType)
                                             <option value="{{ $fileType->id }}">
                                                 {{ $fileType->name }}
@@ -49,7 +49,7 @@
                         </div>
 
                         <!-- Error boundary for JS compilation -->
-                        @error('compiledFile')
+                        @error('compiledPdf')
                             <div class="alert alert-danger p-2 small mt-2">{{ $message }}</div>
                         @enderror
 
@@ -320,10 +320,13 @@
                 dropzone.style.borderColor = '';
             }
 
+            /**
+             * DT: A form of object that stores files
+             * dt.files A list of files containing the data, size, modified date, and data type 
+             */
             const dt = event.dataTransfer;
             if (!dt || !dt.files || dt.files.length === 0) return;
 
-            console.log(Array.from(dt.files));
             processFiles(Array.from(dt.files));
         }
         window.__handleDrop = handleDrop
@@ -336,17 +339,18 @@
 
             files.forEach(file => {
                 const fileId = 'file_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-
                 addFileToListUI(file.name, fileId);
 
+                const reader = new FileReader();
+                reader.onerror = function (event) {
+                    console.error(`Error reading the uploaded file. File ID: ${fileId}. Error: ${reader.error}`)
+                }
                 if (file.type.startsWith('image/')) {
-                    const reader = new FileReader();
                     reader.onload = function (event) {
                         createImageCard(event.target.result, fileId);
                     };
                     reader.readAsDataURL(file);
                 } else if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-                    const reader = new FileReader();
                     reader.onload = function (event) {
                         segmentAndPreviewPDF(event.target.result, fileId);
                     };
@@ -360,7 +364,8 @@
             fileInput.value = ''; // Reset to allow re-upload
         });
 
-        // Adds the file to the list with all its properties to the side bar
+        // Adds the file to the added_files_list (div with class) with all its properties to 
+        // the source files
         function addFileToListUI(fileName, fileId) {
             const container = document.getElementById('added_files_container');
             const list = document.getElementById('added_files_list');
@@ -387,6 +392,13 @@
             deleteBtn.type = 'button';
             deleteBtn.title = 'Remove File';
             deleteBtn.innerHTML = '<i class="ph ph-trash"></i>';
+
+            /**
+             * Queries all cards under the same File ID and removes them from the paper container.
+             * 
+             * This function also serves as a feature to remove files that we're accidentally 
+             * uploaded to the website.  
+             */
             deleteBtn.onclick = function () {
                 item.remove();
                 const cards = previewContainer.querySelectorAll(`.preview-card-item[data-file-id="${fileId}"]`);
@@ -413,6 +425,12 @@
             deleteBtn.className = 'btn-remove-page';
             deleteBtn.innerHTML = '<i class="ph ph-x"></i>';
             deleteBtn.type = 'button';
+
+            /**
+             * Deletes the image from the paper container. Moreover, it tracks the file name present in the
+             * current added files list and removes said file from the list if no file of the same file ID
+             * is present.
+             */
             deleteBtn.onclick = function () {
                 card.remove();
                 const remaining = previewContainer.querySelectorAll(`.preview-card-item[data-file-id="${fileId}"]`);
@@ -450,6 +468,7 @@
             }
 
             const pdf = await pdfjsLib.getDocument({ data: pdfArrayBuffer }).promise;
+            console.log(pdf);
             previewWrapper.style.display = 'block';
 
             for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
@@ -474,6 +493,12 @@
                 deleteBtn.className = 'btn-remove-page';
                 deleteBtn.innerHTML = '<i class="ph ph-x"></i>';
                 deleteBtn.type = 'button';
+
+                /**
+                 * Deletes the image from the paper container. Moreover, it tracks the file name present in the
+                 * current added files list and removes said file from the list if no file of the same file ID
+                 * is present.
+                 */
                 deleteBtn.onclick = function () {
                     card.remove();
                     const remaining = previewContainer.querySelectorAll(`.preview-card-item[data-file-id="${fileId}"]`);
@@ -615,11 +640,11 @@
                     const canvas = card.querySelector('canvas');
                     const img = card.querySelector('img');
 
-                    if (canvas) {
+                    if (canvas) { // PDF
                         imgData = canvas.toDataURL('image/jpeg', .90);
-                    } else if (img) {
+                    } else if (img) { //Image
                         imgData = img.src;
-                    } else if (card.dataset.imageSrc) {
+                    } else if (card.dataset.imageSrc) { // Accessing an image card just in case it cannot be read via the img.src
                         imgData = card.dataset.imageSrc;
                     }
 
@@ -628,6 +653,7 @@
                     const imgObj = await loadImage(imgData);
                     const compressedImgData = compressImage(imgObj, 1);
 
+                    // Image: 99:70 aspect ratio
                     const isLandscape = imgObj.width > imgObj.height;
                     const orientation = isLandscape ? "landscape" : "portrait";
                     const pageWidth = isLandscape ? 297 : 210;
@@ -666,29 +692,37 @@
                 // Open compiled PDF blob preview in a new browser tab for inspection
                 // window.open(blobUrl, '_blank');
 
+                // Prepares the information linked to the PDF File
                 let customName = $wire.get('file_name');
                 if (!customName || customName.trim() === '') customName = 'compiled_document';
                 const finalName = customName.endsWith('.pdf') ? customName : `${customName}.pdf`;
-
-                // Sync metadata to Livewire client-side property
                 $wire.metadata = getMetadataFromDOM();
+                $wire.file_name = finalName;
 
-                // Convert PDF Blob to Base64 data URL and send directly to Livewire backend
-                const reader = new FileReader();
-                reader.readAsDataURL(pdfBlob);
-                reader.onloadend = async function () {
-                    try {
-                        const base64Data = reader.result;
-                        console.log('Sending compiled PDF base64 payload to server...', `size: ${pdfBlob.size}`);
-                        await $wire.saveCompiledPdf(base64Data, finalName);
-                    } catch (err) {
-                        console.error('Save error:', err);
-                        alert('Error saving compiled PDF: ' + (err.message || err));
-                        submitBtn.innerHTML = originalBtnHtml;
-                        submitBtn.disabled = false;
-                        isCompiling = false;
-                    }
-                };
+                const pdfFile = new File([pdfBlob], finalName, {
+                    type: 'application/pdf',
+                    lastModified: Date.now()
+                });
+
+                console.log(pdfFile);
+
+                await new Promise((resolve, reject) => {
+                    $wire.upload(
+                        'compiledPdf',
+                        pdfFile,
+                        async () => {
+                            try {
+                                await $wire.saveCompiledPdf(finalName);
+                                resolve();
+                            } catch (err) {
+                                reject(err);
+                            }
+                        },
+                        (error) => {
+                            reject(error);
+                        }
+                    );
+                });
             } catch (error) {
                 console.error(error);
                 alert('Error compiling PDF: ' + error.message);

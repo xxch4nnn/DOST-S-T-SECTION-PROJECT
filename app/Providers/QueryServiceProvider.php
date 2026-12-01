@@ -23,6 +23,9 @@ class QueryServiceProvider extends ServiceProvider
     {
         // Logs the time taken for a particular query:
         DB::listen(function ($query) {
+            if ($query->time == null || $query->time < 2000)
+                return;
+            
             Log::warning('Slow Query Detected', [
                 'sql' => $query->sql,
                 'bindings' => $query->bindings,
