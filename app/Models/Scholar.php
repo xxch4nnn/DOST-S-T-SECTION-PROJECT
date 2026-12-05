@@ -137,15 +137,18 @@ class Scholar extends Model
     }
 
     /**
-     * Deletes the set of 
-     * @param int[] $scholarIds
+     * Deletes the set of scholars passed into the array of scholarIds
+     * @param array<int> $scholarIds
      * @return bool
      */
-    public static function deleteSelectedScholars(array $scholarIds): bool{
+    public static function deleteScholars(array $scholarIds): bool{
         $total = count($scholarIds);
         $deleted = 0;
         try {
             foreach($scholarIds as $scholarId){
+                if (Scholar::find($scholarId) == null)
+                    continue;
+
                 Scholar::deleteScholar($scholarId);
                 $deleted++;
             }
@@ -155,7 +158,10 @@ class Scholar extends Model
         }
     }
 
-    public function getNumberOfFilesLinkedToScholar(): int{
+    public static function getNumberOfFilesLinkedToScholar(int $scholarId): int{
+        if (Scholar::find($scholarId) == null)
+            return -1;
+
         $num_count = DB::select("
             SELECT
                 COUNT(*) AS 'count'
@@ -165,11 +171,43 @@ class Scholar extends Model
                 d.documentable_id = :scholarId;
         ", [
             'documentable_type' => 'App\Models\Scholar',
-            'scholarId' => $this->id
+            'scholarId' => $scholarId
         ])[0]->count;
 
         return ($num_count < 0) ? 0 : $num_count;
     }
+
+    /**
+     * Function to return the total number of files linked to the different set of scholars passed in the scholarIds array.
+     * It will return -1 if any scholar ID in the array does not exist. 
+     * @param array $scholarIds
+     * @return int|mixed
+     */
+    public static function getNumberOfFilesLinkedToScholars(array $scholarIds): int{
+        $total_count = 0;
+        
+        for ($i = 0; $i < count($scholarIds); $i++){
+            // dd('Scholar IDs: ', $scholarIds, 'Checking Scholar ID: '. $scholarIds[$i], Scholar::find($scholarIds[$i]));
+            if (Scholar::find($scholarIds[$i]) == null){
+                return -1;
+            }
+
+            $total_count += DB::select("
+                SELECT
+                    COUNT(*) AS 'count'
+                FROM documents as d 
+                WHERE
+                    d.documentable_type = :documentable_type AND
+                    d.documentable_id = :scholarId;
+            ", [
+                'documentable_type' => 'App\Models\Scholar',
+                'scholarId' => $scholarIds[$i]
+            ])[0]->count;
+        }
+
+        return ($total_count < 0) ? 0 : $total_count;
+    }
+    
 
     public function getScholarGroupedDocumentsForDownloading(): array
     {

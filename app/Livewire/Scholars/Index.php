@@ -12,6 +12,7 @@ use App\Models\School;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Component;
 use ZipArchive;
+use Livewire\Attributes\Renderless;
 
 class Index extends Component
 {
@@ -47,10 +48,23 @@ class Index extends Component
 
     }
 
-    public function deleteScholars(array $scholarIds): void{
+    #[Renderless]
+    public function getNumberOfFilesLinkedToScholars(array $scholarIds){
+        $num_files_linked = Scholar::getNumberOfFilesLinkedToScholars($scholarIds);
 
+        if ($num_files_linked == -1){
+            session()->flash('error', 'An error occured. (Invalid Scholar ID was passed)');
+            return -1;
+        } else {
+            return $num_files_linked < 0 ? 0 : $num_files_linked;
+        }
     }
 
+    public function deleteScholars(array $scholarIds): void{
+        Scholar::deleteScholars($scholarIds);
+    }
+
+    // Runs the openDrawer() method of the scholar-drawer blade file
     public function openScholar($scholarId): void
     {
         $scholarId = (int) $scholarId;

@@ -55,14 +55,6 @@ class Add extends Component
 
     public function saveCompiledPdf(string $file_name = '')
     {
-        Log::info('saveCompiledPdf entered', [
-            'arg_file_name' => $file_name,
-            'prop_file_name' => $this->file_name ?? null,
-            'file_type_id' => $this->file_type_id ?? null,
-            'has_compiledFile' => isset($this->compiledFile),
-            'has_compiledPdf' => isset($this->compiledPdf),
-        ]);
-
         @ini_set('memory_limit', '512M');
 
         if ($file_name !== '' && blank($this->file_name))
@@ -89,12 +81,6 @@ class Add extends Component
         ]);
 
         $uploaded = $this->compiledPdf ?? $this->compiledPdf ?? null;
-        Log::info('Compiled PDF upload state', [
-            'has_uploaded' => (bool) $uploaded,
-            'class' => $uploaded ? get_class($uploaded) : null,
-            'real_path' => method_exists($uploaded, 'getRealPath') ? $uploaded->getRealPath() : null,
-            'exists_on_disk' => method_exists($uploaded, 'exists') ? $uploaded->exists() : null,
-        ]);
 
         // Create the file name
         // Read the PDF

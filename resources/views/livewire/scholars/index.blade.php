@@ -65,13 +65,13 @@ Associated files:
             </button>
             <span class="batch-count-label"></span>
             <div class="batch-action-icons">
-                <button type="button" class="batch-icon-btn" title="Print Scholar(s)" hidden><i
+                <button type="button" class="batch-icon-btn" title="Print Scholar(s)" id="printScholarsBtn" hidden><i
                         class="ph ph-printer"></i></button>
-                <button type="button" class="batch-icon-btn" title="Download Scholar(s)"><i
+                <button type="button" class="batch-icon-btn" title="Download Scholar(s)" id="downloadScholarsBtn"><i
                         class="ph ph-download-simple"></i></button>
-                <button type="button" class="batch-icon-btn" title="Move Scholar(s)"><i
+                <button type="button" class="batch-icon-btn" title="Move Scholar(s)" id="moveScholarsBtn"><i
                         class="ph ph-file-arrow-up"></i></button>
-                <button type="button" class="batch-icon-btn" title="Delete Scholar(s)"><i
+                <button type="button" class="batch-icon-btn" title="Delete Scholar(s)" id="deleteScholarsBtn"><i
                         class="ph ph-trash"></i></button>
             </div>
         </div>
@@ -559,8 +559,29 @@ Associated files:
         if (!deleteScholarBtn)
             console.error('Unable to find the delete button.', deleteScholarBtn);
         else {
-            deleteScholarBtn.addEventListener('click', function (event) {
-                $wire.deleteScholars(getCompressedScholarsSelected());
+            deleteScholarBtn.addEventListener('click', async function (event) {
+                console.log(getCompressedScholarsSelected());
+
+                var scholarArray = getCompressedScholarsSelected();
+                var numOfFiles = await $wire.getNumberOfFilesLinkedToScholars(scholarArray);
+
+                // 2. Trigger SweetAlert2
+                Swal.fire({
+                    title: `Are you sure to delete ${scholarArray.length} ${(scholarArray.length > 1) ? "scholars" : "scholar"}?`,
+                    html: 'The scholar has <strong style="color: #e3342f; font-size: 1.2em; text-decoration: underline;">' + numOfFiles + ' files</strong> linked to them. By deleting this scholar, all associated files will also be deleted.',
+                    icon: 'warning',
+                    draggable: true,
+                    showCancelButton: true,
+                    confirmButtonText: 'Delete Scholar',
+                    cancelButtonText: 'Cancel',
+                    confirmButtonColor: '#d3342f',
+                    cancelButtonColor: '#3085d6',
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        // 3. Trigger your backend Livewire deletion method
+                        $wire.deleteScholars(getCompressedScholarsSelected());
+                    }
+                });
             })
         }
     }

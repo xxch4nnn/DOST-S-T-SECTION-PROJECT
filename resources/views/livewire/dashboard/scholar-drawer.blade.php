@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\On;
 use Livewire\Volt\Component;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Livewire\Attributes\Renderless;
 
 new class extends Component
 {
@@ -123,6 +124,7 @@ new class extends Component
         $uploadedAt = strtotime($document['uploaded_at'] ?? 'now');
         $secureStreamUrl = route('documents.view', ['document' => $document['uuid']]) . '?v=' . $uploadedAt;
 
+        // Runs the render() function in the document-viewer.blade.php file
         $this->dispatch('open-document-viewer',
             title: (string) ($document['file_type_name'] ?? $document['file_name'] ?? 'Document'),
             fileUrl: (string) $secureStreamUrl,
@@ -134,6 +136,9 @@ new class extends Component
         );
     }
 
+    /**
+     * A function that extracts the information of the scholar and the documents associated to them, given their scholar ID
+     */
     public function loadScholar(): array
     {
         if ($this->cachedScholarData !== null) {
@@ -252,15 +257,25 @@ new class extends Component
         ];
     }
 
+    #[Renderless]
     public function getNumberOfFilesLinkedToScholar(){
-        return Scholar::find($this->scholarId)->getNumberOfFilesLinkedToScholar();
+        $num_files_linked = Scholar::getNumberOfFilesLinkedToScholar($this->scholarId);
+
+        if ($num_files_linked == -1){
+            session()->flash('error', 'An error occured. (Invalid Scholar ID was passed)');
+            return -1;
+        } else {
+            return $num_files_linked;
+        }
     }
     
+    #[Renderless]
     public function doesScholarHaveInfoSheet(){
         return Scholar::find($this->scholarId)
             ->hasInfoSheet();
     }
 
+    
     public function printScholar(){
         Scholar::find($this->scholarId)
         ->printInfoSheet();

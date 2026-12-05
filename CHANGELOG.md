@@ -20,6 +20,7 @@ Every bullet **must** start with:
 ## [Unreleased]
 
 ### Added
+- **2026-12-05 00:31:53 +08:00** · **Waken** (`@WakenMac` / Antigravity) — Added `database/seeders/DummyScholarSeeder.php` to seed a batch of 20 experimental dummy scholars across multiple award years, programs, schools, courses, and clearance statuses.
 - **2026-09-04 14:27:00 +08:00** · **Chan** (`@xxch4nnn` / Antigravity) — Integrated `sweetalert2` for a global confirmation modal system. Added global Livewire listener `swal:confirm` in `resources/js/app.js`, preconfigured to use the DOST-Main Blue Bootstrap 5 styling and ignore default injected styles.
 - **2026-08-28 16:22:00 +08:00** · **Chan** (`@xxch4nnn` / Antigravity) — AIOps PR diff validation and inference service integration: added `validate-edit-pr` prompt contract and template, `scripts/validate_pr_diff.py` policy checking CLI, 8-case golden evaluation dataset with quality thresholds (`ai/eval/golden.jsonl`), evaluation runner (`scripts/run_eval.py`), inference endpoints (`/health`, `/metrics`, `/predict`, `/v1/validate-pr`), and comprehensive reviewer summary (`planning/REVIEWER_SUMMARY.md`).
 
