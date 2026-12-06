@@ -57,6 +57,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Document View / Stream
     Route::get('/documents/{document}/view', [DocumentController::class, 'viewFile'])->name('documents.view');
+    Route::get('/scholars/{scholar}/info-sheet/view', [DocumentController::class, 'viewTemporaryInfoSheet'])->name('scholars.info-sheet.view');
     Route::middleware('permission:viewAdminRecords')->group(function () {
         Route::get('/admin-records', AdminRecordsIndex::class)->name('admin-records.index');
     });

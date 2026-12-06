@@ -1,43 +1,37 @@
-// Typography & Icons: Self-hosted Offline Assets (Bundled by Vite)
-@import "fonts";
-@import "@phosphor-icons/web/regular";
+// Typography: Self-hosted Offline Assets (Bundled by Vite)
+@use "fonts";
 
-// Bootstrap 5 Variable Overrides (Before importing Bootstrap)
-$font-family-sans-serif: 'Zalando Sans', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-
-// Figma Typography Scale (16px base root)
-$h1-font-size: 2.5rem;    // 40px
-$h2-font-size: 2rem;      // 32px
-$h3-font-size: 1.75rem;   // 28px
-$h4-font-size: 1.5rem;    // 24px
-$h5-font-size: 1.25rem;   // 20px
-$h6-font-size: 1rem;      // 16px
-
-$headings-font-weight: 600; // Default Semi-Bold Headings
-
-$primary: #052c65;    // DOST-Dark Blue
-$info: #0099ff;       // DOST-Main Blue
-$warning: #e1ad03;    // DOST-Yellow
-$success: #28a745;    // Status: Cleared
-$danger: #dc3545;     // Status: Not Cleared
-
-// Import Bootstrap 5
-@import "bootstrap/scss/bootstrap";
+// Bootstrap 5 with Custom Variable Overrides (Figma Typography Scale & DOST Palette)
+@use "bootstrap/scss/bootstrap" with (
+    $font-family-sans-serif: ('Zalando Sans', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif),
+    $h1-font-size: 2.5rem,
+    $h2-font-size: 2rem,
+    $h3-font-size: 1.75rem,
+    $h4-font-size: 1.5rem,
+    $h5-font-size: 1.25rem,
+    $h6-font-size: 1rem,
+    $headings-font-weight: 600,
+    $primary: #052c65,
+    $info: #0099ff,
+    $warning: #e1ad03,
+    $success: #28a745,
+    $danger: #dc3545
+);
 
 // System & Design Tokens
-@import "tokens";
-@import "utilities";
+@use "tokens";
+@use "utilities";
 
 // Component Partials
-@import "components/sidebar";
-@import "components/category-tabs";
-@import "components/file-search";
-@import "components/dashboard-main";
-@import "components/scholar-drawer";
-@import "components/document-viewer";
-@import "components/status-modal";
-@import "components/scholars-page";
-@import "components/admin-files";
-@import "components/add-file";
-@import "components/file-editor";
-@import "components/notifications";  
+@use "components/sidebar";
+@use "components/category-tabs";
+@use "components/file-search";
+@use "components/dashboard-main";
+@use "components/scholar-drawer";
+@use "components/document-viewer";
+@use "components/status-modal";
+@use "components/scholars-page";
+@use "components/admin-files";
+@use "components/add-file";
+@use "components/file-editor";
+@use "components/notifications";

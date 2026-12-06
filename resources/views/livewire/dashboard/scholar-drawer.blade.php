@@ -8,8 +8,7 @@ use Livewire\Volt\Component;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Livewire\Attributes\Renderless;
 
-new class extends Component
-{
+new class extends Component {
     public bool $isOpen = false;
     public bool $listenersPrepared = false;
     public ?int $scholarId = null;
@@ -113,7 +112,7 @@ new class extends Component
 
     public function openDocument(string $folderName, int $index): void
     {
-        $data = $this->loadScholar();
+        $data = $this->cachedScholarData ?? $this->loadScholar();
         $folderFiles = $data['file_groups'][$folderName] ?? [];
         $document = $folderFiles[$index] ?? null;
 
@@ -125,7 +124,8 @@ new class extends Component
         $secureStreamUrl = route('documents.view', ['document' => $document['uuid']]) . '?v=' . $uploadedAt;
 
         // Runs the render() function in the document-viewer.blade.php file
-        $this->dispatch('open-document-viewer',
+        $this->dispatch(
+            'open-document-viewer',
             title: (string) ($document['file_type_name'] ?? $document['file_name'] ?? 'Document'),
             fileUrl: (string) $secureStreamUrl,
             scholarName: (string) ($data['scholarData']['name'] ?? 'Scholar'),
@@ -200,7 +200,7 @@ new class extends Component
                 AND d.deleted_at IS NULL
             ORDER BY ft.name ASC, rv.file_name ASC;
         ", [
-            "documentableType" => "App\\Models\\Scholar", 
+            "documentableType" => "App\\Models\\Scholar",
             "scholarId" => $this->scholarId
         ]);
 
@@ -211,6 +211,9 @@ new class extends Component
             $scholarData = [
                 'id' => $dbScholar->id,
                 'name' => "{$dbScholar->last_name}, {$dbScholar->first_name} {$dbScholar->middle_name}",
+                'last_name' => $dbScholar->last_name,
+                'first_name' => $dbScholar->first_name,
+                'middle_name' => $dbScholar->middle_name,
                 'spas_id' => $dbScholar->spas_no ?? '—',
                 'program' => $dbScholar->scholarship->name ?? ($dbScholar->scholarshipType->code ?? '—'),
                 'program_type' => $dbScholar->scholarshipType->name ?? '—',
@@ -258,48 +261,108 @@ new class extends Component
     }
 
     #[Renderless]
-    public function getNumberOfFilesLinkedToScholar(){
+    public function getNumberOfFilesLinkedToScholar()
+    {
         $num_files_linked = Scholar::getNumberOfFilesLinkedToScholar($this->scholarId);
 
-        if ($num_files_linked == -1){
+        if ($num_files_linked == -1) {
             session()->flash('error', 'An error occured. (Invalid Scholar ID was passed)');
             return -1;
         } else {
             return $num_files_linked;
         }
     }
-    
+
     #[Renderless]
-    public function doesScholarHaveInfoSheet(){
+    public function doesScholarHaveInfoSheet()
+    {
         return Scholar::find($this->scholarId)
             ->hasInfoSheet();
     }
 
-    
-    public function printScholar(){
-        Scholar::find($this->scholarId)
-        ->printInfoSheet();
+
+    public function printScholar(bool $all = false, bool $info = false, array $fileCombination = [])
+    {
+        dd($all, $info, $fileCombination);
     }
 
-    public function deleteScholar(){
-        try{
-            Scholar::deleteScholar($this->scholarId);    
+    public function deleteScholar()
+    {
+        try {
+            Scholar::deleteScholar($this->scholarId);
             session()->flash('swal_success', 'The scholar and their associated files were deleted successfully!');
             $this->closeDrawer();
-            $this->redirect(route('scholars.index'), navigate:true);
-        } catch(Exception $e){
+            $this->redirect(route('scholars.index'), navigate: true);
+        } catch (Exception $e) {
             $this->dispatch('swal:error', 'Failed to delete scholar. Error: ' . $e->getMessage());
         }
     }
 
-    public function downloadScholar(){
-        $scholar = Scholar::find($this->scholarId);
-        $zipPath = $scholar->downloadScholar();
+    public function downloadScholar(bool $all = false, bool $info = false, array $fileCombination = [])
+    {
+        dd($all, $info, $fileCombination);
+        // $scholar = Scholar::find($this->scholarId);
 
-        if($zipPath){
-            return response()->download($zipPath)->deleteFileAfterSend(true);
+        // if (!$scholar) {
+        //     $this->dispatch('swal:error', message: 'Unable to find the selected scholar.');
+
+        //     return null;
+        // }
+
+        // $zipPath = $scholar->downloadScholar();
+
+        // if ($zipPath) {
+        //     return response()->download($zipPath)->deleteFileAfterSend(true);
+        // }
+
+        // return;
+    }
+
+    /**
+     * Resolve selected folder/index pairs (and optional scholar info sheet) into stream URLs.
+     *
+     * @param  array{folder_name?: array<int, string>, index?: array<int, int|string>}  $fileIndices
+     * @return array<int, string>
+     */
+    #[Renderless]
+    public function getDownloadUrls(array $fileIndices = [], bool $includeInformation = false, bool $selectAll = false): array
+    {
+        $data = $this->cachedScholarData ?? $this->loadScholar();
+        $fileGroups = $data['file_groups'] ?? [];
+        $urls = [];
+
+        if (($includeInformation || $selectAll) && $this->scholarId) {
+            $scholar = Scholar::find($this->scholarId);
+
+            if ($scholar && !$scholar->hasInfoSheet()) {
+                $urls[] = route('scholars.info-sheet.view', ['scholar' => $scholar->id]);
+            } elseif (!empty($fileGroups['Information Sheet'][0]['uuid'])) {
+                $infoDoc = $fileGroups['Information Sheet'][0];
+                $uploadedAt = strtotime($infoDoc['uploaded_at'] ?? 'now');
+                $urls[] = route('documents.view', ['document' => $infoDoc['uuid']]) . '?v=' . $uploadedAt;
+            }
         }
-        return;
+
+        $folderNames = $fileIndices['folder_name'] ?? [];
+        $indices = $fileIndices['index'] ?? [];
+
+        foreach ($folderNames as $i => $folderName) {
+            if (!array_key_exists($i, $indices)) {
+                continue;
+            }
+
+            $index = (int) $indices[$i];
+            $document = $fileGroups[$folderName][$index] ?? null;
+
+            if (!$document || empty($document['uuid'])) {
+                continue;
+            }
+
+            $uploadedAt = strtotime($document['uploaded_at'] ?? 'now');
+            $urls[] = route('documents.view', ['document' => $document['uuid']]) . '?v=' . $uploadedAt;
+        }
+
+        return array_values(array_unique($urls));
     }
 
 }; ?>
@@ -307,22 +370,26 @@ new class extends Component
 <div>
     {{-- Slide-over Backdrop Overlay --}}
     @if($isOpen)
-    <div wire:click="closeDrawer" class="scholar-drawer-backdrop"></div>
+        <div wire:click="closeDrawer" class="scholar-drawer-backdrop"></div>
     @endif
 
     {{-- Slide-over Right Panel with Gray Header & White Folder Body --}}
-    <div class="scholar-drawer {{ $isOpen ? 'scholar-drawer--open' : '' }}">
+    <div class="scholar-drawer {{ $isOpen ? 'scholar-drawer--open' : '' }}" x-data="{ download: false }">
         @if($scholarData)
             {{-- Gray Header Bar with White Protruding Action Tab --}}
             <div class="scholar-drawer__top-bar">
                 <div class="scholar-drawer__action-tab">
-                    <button type="button" class="btn btn-link text-muted p-1 border-0 shadow-none text-decoration-none" title="Download" wire:click="downloadScholar">
-                        <i class="ph ph-download-simple fs-5"></i>
+                    <button type="button" class="btn btn-link text-muted p-1 border-0 shadow-none text-decoration-none"
+                        title="Download" @click="download = !download; print = false;">
+                        <i class="ph fs-5" :class="download ? 'ph-arrow-u-up-left' : 'ph-export'"></i>
                     </button>
-                    <button type="button" class="btn btn-link text-muted p-1 border-0 shadow-none text-decoration-none me-3" title="Print" id="printScholar">
+                    {{-- <button type="button"
+                        class="btn btn-link text-muted p-1 border-0 shadow-none text-decoration-none me-3" title="Print"
+                        @click="print = !print; download = false;">
                         <i class="ph ph-printer fs-5"></i>
-                    </button>
-                    <button wire:click="closeDrawer" type="button" class="btn btn-link text-muted p-1 border-0 shadow-none text-decoration-none" title="Close">
+                    </button> --}}
+                    <button wire:click="closeDrawer" type="button"
+                        class="btn btn-link text-muted p-1 border-0 shadow-none text-decoration-none" title="Close">
                         <i class="ph ph-x fs-5"></i>
                     </button>
                 </div>
@@ -330,165 +397,310 @@ new class extends Component
 
             {{-- Main White Folder Body Content Card --}}
             <div class="scholar-drawer__white-card">
-                {{-- Header Title & Badges --}}
-                <div class="scholar-drawer__header">
-                    <div class="d-flex align-items-center justify-content-between">
-                        <h2 class="scholar-drawer__title">{{ $scholarData['name'] }}</h2>
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="badge {{ in_array(($scholarData['status'] ?? ''), ['Cleared', 'Clear'], true) ? 'badge-status-cleared' : 'badge-status-not-cleared' }} rounded-pill px-3 py-1 fs-7">
-                                {{ $scholarData['status'] }}
-                            </span>
-                            <div class="scholar-action-dropdown-wrapper">
-                                <button wire:click="toggleActionMenu" type="button" class="btn btn-link text-muted p-0 border-0 shadow-none text-decoration-none">
-                                    <i class="ph ph-dots-three-vertical fs-5"></i>
+
+                {{-- Default Screen: Displays Scholar Information --}}
+                <div x-show="!download">
+
+                    {{-- Header Title & Badges --}}
+                    <div class="scholar-drawer__header">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <h2 class="scholar-drawer__title">{{ $scholarData['name'] }}</h2>
+                            <div class="d-flex align-items-center gap-2">
+                                <span
+                                    class="badge {{ in_array(($scholarData['status'] ?? ''), ['Cleared', 'Clear'], true) ? 'badge-status-cleared' : 'badge-status-not-cleared' }} rounded-pill px-3 py-1 fs-7">
+                                    {{ $scholarData['status'] }}
+                                </span>
+                                <div class="scholar-action-dropdown-wrapper">
+                                    <button wire:click="toggleActionMenu" type="button"
+                                        class="btn btn-link text-muted p-0 border-0 shadow-none text-decoration-none">
+                                        <i class="ph ph-dots-three-vertical fs-5"></i>
+                                    </button>
+                                    @if($showActionMenu)
+                                        <div class="scholar-action-dropdown">
+                                            <button wire:click="openStatusModal" type="button" class="dropdown-item-btn">
+                                                <i class="ph ph-arrows-counter-clockwise fs-6 text-primary"></i>
+                                                <span>Update Status</span>
+                                            </button>
+                                            <a href="{{ route('scholars.edit', $scholarData['id'] ?? $scholarId ?? 1) }}"
+                                                wire:navigate class="dropdown-item-btn text-decoration-none">
+                                                <i class="ph ph-pencil-simple fs-6 text-secondary"></i>
+                                                <span>Edit Scholar</span>
+                                            </a>
+                                            <button type="button" class="dropdown-item-btn dropdown-item-btn--danger"
+                                                id="deleteScholar">
+                                                <i class="ph ph-trash fs-6 text-danger"></i>
+                                                <span>Delete Scholar</span>
+                                            </button>
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                        <div class="scholar-drawer__spas">
+                            <span class="fw-bold text-dark">SPAS ID:</span>
+                            <span>{{ $scholarData['spas_id'] }}</span>
+                        </div>
+                    </div>
+
+                    <hr class="my-3 text-secondary opacity-25">
+
+                    {{-- Metadata 2-Column Grid --}}
+                    <div class="scholar-drawer__grid">
+                        <div class="scholar-meta-item">
+                            <label>Scholarship</label>
+                            <value>{{ $scholarData['program'] }}</value>
+                        </div>
+                        <div class="scholar-meta-item">
+                            <label>Scholarship Type</label>
+                            <value>{{ $scholarData['program_type'] }}</value>
+                        </div>
+
+                        <div class="scholar-meta-item">
+                            <label>Year of Award</label>
+                            <value>{{ $scholarData['year_of_award'] }}</value>
+                        </div>
+                        <div class="scholar-meta-item">
+                            <label>Clearance Date</label>
+                            <value>{{ $scholarData['clearance_date'] }}</value>
+                        </div>
+
+                        <div class="scholar-meta-item">
+                            <label>Course</label>
+                            <value>{{ $scholarData['course'] }}</value>
+                        </div>
+                        <div class="scholar-meta-item">
+                            <label>University</label>
+                            <value>{{ $scholarData['university'] }}</value>
+                        </div>
+
+                        <div class="scholar-meta-item">
+                            <label>Barangay/District</label>
+                            <value>{{ $scholarData['address'] }}</value>
+                        </div>
+                        <div class="scholar-meta-item">
+                            <label>Municipality</label>
+                            <value>{{ $scholarData['municipality'] }}</value>
+                        </div>
+
+                        <div class="scholar-meta-item">
+                            <label>Province</label>
+                            <value>{{ $scholarData['province'] }}</value>
+                        </div>
+                        <div class="scholar-meta-item">
+                            <label>Region</label>
+                            <value>{{ $scholarData['region'] }}</value>
+                        </div>
+
+                        <div class="scholar-meta-item">
+                            <label>Email</label>
+                            <value>{{ $scholarData['email'] }}</value>
+                        </div>
+                        <div class="scholar-meta-item">
+                            <label>Contact Number</label>
+                            <value>{{ $scholarData['contact'] }}</value>
+                        </div>
+
+                        <div class="scholar-meta-item">
+                            <label>Birthdate</label>
+                            <value>{{ $scholarData['birthdate'] }}</value>
+                        </div>
+                        <div class="scholar-meta-item">
+                            <label>Sex</label>
+                            <value>{{ $scholarData['sex'] }}</value>
+                        </div>
+                    </div>
+
+                    {{-- Bottom Section: Scanned Files Accordion --}}
+                    <div class="scholar-drawer__scanned-section">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <span class="small text-muted fw-semibold text-uppercase" style="letter-spacing: 0.5px;">Scanned
+                                Files</span>
+                            <div class="folder-tab-actions">
+                                <a href="{{ route('scholars.files.add', ['scholar' => $scholarId]) }}" wire:navigate
+                                    class="btn-folder-action btn-folder-action--primary shadow-sm">
+                                    Add New Document
+                                </a>
+                                <button type="button" class="btn-folder-action btn-folder-action--secondary shadow-sm">
+                                    Sort
                                 </button>
-                                @if($showActionMenu)
-                                    <div class="scholar-action-dropdown">
-                                        <button wire:click="openStatusModal" type="button" class="dropdown-item-btn">
-                                            <i class="ph ph-arrows-counter-clockwise fs-6 text-primary"></i>
-                                            <span>Update Status</span>
-                                        </button>
-                                        <a href="{{ route('scholars.edit', $scholarData['id'] ?? $scholarId ?? 1) }}" wire:navigate class="dropdown-item-btn text-decoration-none">
-                                            <i class="ph ph-pencil-simple fs-6 text-secondary"></i>
-                                            <span>Edit Scholar</span>
-                                        </a>
-                                        <button type="button" class="dropdown-item-btn dropdown-item-btn--danger" id="deleteScholar">
-                                            <i class="ph ph-trash fs-6 text-danger"></i>
-                                            <span>Delete Scholar</span>
-                                        </button>
+                            </div>
+                        </div>
+
+                        @foreach ($file_groups as $folderName => $items)
+                            @php 
+                                $isFolderExpanded = in_array($folderName, $expandedFolders, true); 
+                            @endphp
+
+                            <div class="folder-accordion mb-2 {{ $isFolderExpanded ? 'folder-accordion--open' : '' }}">
+                                <button wire:click="toggleFolder('{{ $folderName }}')" type="button" class="folder-tab-btn">
+                                    <span>{{ $folderName }}</span>
+                                </button>
+
+                                @if($isFolderExpanded)
+                                    <div class="folder-accordion__content">
+                                        <div class="d-flex gap-3 overflow-auto pb-2">
+                                            @foreach ($items as $index => $file)
+                                                <div wire:click="openDocument('{{ $folderName }}', {{ $index }})" id="{{ $folderName }}"
+                                                    class="doc-thumbnail-card" role="button">
+                                                    <div class="doc-thumbnail-card__preview">
+                                                        <div class="doc-mini-paper">
+                                                            <div class="doc-mini-header">
+                                                                <div class="doc-mini-logo"></div>
+                                                                <div class="doc-mini-title">{{ $file['file_type_name'] }}</div>
+                                                                <div class="doc-mini-sub">{{ $file['file_name'] }}</div>
+                                                            </div>
+                                                            <div class="doc-mini-body">
+                                                                <div class="doc-mini-line"></div>
+                                                                <div class="doc-mini-line short"></div>
+                                                                <div class="doc-mini-table"></div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div class="scholar-drawer__download_scholars" x-show="download" x-cloak
+                    x-data="{ selectAll: false, selectInfo: false, selectDocs: false, docsOpen: true }">
+                    {{-- Top Back Navigation --}}
+                    <div class="download-panel__top">
+                        <button type="button" class="download-back-btn" @click="download = false; print = false;">
+                            <i class="ph ph-caret-left fs-5"></i>
+                            <span>Back</span>
+                        </button>
+                    </div>
+
+                    <hr class="my-3 text-secondary opacity-25">
+
+                    <div class="download-panel__heading">
+                        <h3 class="download-panel__title">Print or Download Scholarly Documents</h3>
+                        <p class="download-panel__subtitle mb-0">{{ $scholarData['name'] }}</p>
+                    </div>
+
+                    {{-- Folder-style selection stack (All -> Information -> Scholar Documents) --}}
+                    <div class="year-folders-stack download-folders-stack">
+                        {{-- 1. All --}}
+                        <div class="year-folder-item" id="download-all-folder">
+                            <label class="year-folder-header download-folder-header"
+                                :class="{ 'year-folder-header--selected': selectAll }">
+                                <div class="year-folder-tab">
+                                    <input type="checkbox" class="year-folder-checkbox" x-model="selectAll"
+                                        @change="selectInfo = selectAll; selectDocs = selectAll;">
+                                    <span class="year-folder-title download-folder-title">Select All Documents</span>
+                                </div>
+                            </label>
+                        </div>
+
+                        {{-- 2. Information --}}
+                        <div class="year-folder-item" id="download-information-folder">
+                            <label class="year-folder-header download-folder-header"
+                                :class="{ 'year-folder-header--selected': selectInfo }">
+                                <div class="year-folder-tab">
+                                    <input type="checkbox" class="year-folder-checkbox" x-model="selectInfo"
+                                        @change="selectAll = selectInfo && selectDocs;">
+                                    <span class="year-folder-title download-folder-title">Information Sheet</span>
+                                </div>
+                            </label>
+                        </div>
+
+                        {{-- 3. Scholar Documents --}}
+                        <div class="year-folder-item" id="download-scholar-documents-folder">
+                            <div class="year-folder-header download-folder-header"
+                                :class="{'year-folder-header--selected': selectDocs, 'year-folder-header--expanded': docsOpen}"
+                                @click="docsOpen = !docsOpen">
+                                <div class="year-folder-tab">
+                                    <input type="checkbox" class="year-folder-checkbox" x-model="selectDocs" @click.stop
+                                        @change="selectAll = selectInfo && selectDocs;">
+                                    <span class="year-folder-title download-folder-title">Scholarly Documents</span>
+                                </div>
+                                <i class="ph ph-caret-right download-folder-chevron"
+                                    :class="{ 'download-folder-chevron--open': docsOpen }"></i>
+                            </div>
+
+                            <div class="year-folder-body download-folder-body" x-show="docsOpen" x-cloak>
+                                @if(empty($file_groups))
+                                    <div class="text-center text-muted py-4">
+                                        <i class="ph ph-folder-open display-6 mb-2 text-secondary"></i>
+                                        <p class="mb-0 fs-6">No documents uploaded for this scholar yet.</p>
+                                    </div>
+                                @else
+                                    {{-- Internal grid holding the document Types from $file_groups --}}
+                                    <div class="scholars-grid download-types-grid">
+                                        @foreach ($file_groups as $folderName => $items)
+                                            <div class="scholar-grid-card download-type-card"
+                                                x-data="{ typeOpen: true, typeSelected: false }"
+                                                :class="{ 'border-2 border-accent download-type-card--selected': typeSelected }">
+                                                <div class="download-type-card__header" @click="typeOpen = !typeOpen">
+                                                    <div class="download-type-card__left">
+                                                        <input type="checkbox" class="year-folder-checkbox" x-model="typeSelected"
+                                                            @click.stop>
+                                                        <span class="download-type-card__title">{{ $folderName }}</span>
+                                                        <span class="download-type-card__count">{{ count($items) }}</span>
+                                                    </div>
+                                                    <i class="ph ph-caret-right download-folder-chevron"
+                                                        :class="{ 'download-folder-chevron--open': typeOpen }"></i>
+                                                </div>
+
+                                                {{-- Mini-paper thumbnails iterating over documents in this type --}}
+                                                <div class="download-type-card__docs" x-show="typeOpen" x-cloak>
+                                                    @foreach ($items as $index => $file)
+                                                        <div class="doc-thumbnail-card download-doc-card"
+                                                            data-folder-name="{{ $folderName }}" data-file-index={{ $index }}
+                                                            x-data="{ docSelected: false }"
+                                                            :class="{ 'download-doc-card--selected': docSelected || typeSelected || selectDocs }"
+                                                            @click="docSelected = !docSelected" role="button">
+                                                            <div class="download-doc-card__check">
+                                                                <input type="checkbox" class="year-folder-checkbox"
+                                                                    :checked="docSelected || typeSelected || selectDocs"
+                                                                    @click.stop="docSelected = !docSelected">
+                                                            </div>
+                                                            <div class="doc-thumbnail-card__preview">
+                                                                <div class="doc-mini-paper">
+                                                                    <div class="doc-mini-header">
+                                                                        <div class="doc-mini-logo"></div>
+                                                                        <div class="doc-mini-title">{{ $file['file_type_name'] }}</div>
+                                                                        <div class="doc-mini-sub">{{ $file['file_name'] }}</div>
+                                                                    </div>
+                                                                    <div class="doc-mini-body">
+                                                                        <div class="doc-mini-line"></div>
+                                                                        <div class="doc-mini-line short"></div>
+                                                                        <div class="doc-mini-table"></div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            </div>
+                                        @endforeach
                                     </div>
                                 @endif
                             </div>
                         </div>
                     </div>
-                    <div class="scholar-drawer__spas">
-                        <span class="fw-bold text-dark">SPAS ID:</span>
-                        <span>{{ $scholarData['spas_id'] }}</span>
-                    </div>
-                </div>
 
-                <hr class="my-3 text-secondary opacity-25">
+                    <hr class="my-4 text-secondary opacity-25">
 
-                {{-- Metadata 2-Column Grid --}}
-                <div class="scholar-drawer__grid">
-                    <div class="scholar-meta-item">
-                        <label>Scholarship</label>
-                        <value>{{ $scholarData['program'] }}</value>
+                    {{-- Action Buttons (Client-side PDF compilation for Download / Print) --}}
+                    <div class="download-panel__actions">
+                        <button type="button" id="drawerDownloadCompiledBtn"
+                            class="btn-download-placeholder btn-download-placeholder--primary">
+                            <i class="ph ph-download-simple fs-5"></i>
+                            <span>Download</span>
+                        </button>
+                        <button type="button" id="drawerPrintCompiledBtn"
+                            class="btn-download-placeholder btn-download-placeholder--primary">
+                            <i class="ph ph-printer fs-5"></i>
+                            <span>Print</span>
+                        </button>
                     </div>
-                    <div class="scholar-meta-item">
-                        <label>Scholarship Type</label>
-                        <value>{{ $scholarData['program_type'] }}</value>
-                    </div>
-
-                    <div class="scholar-meta-item">
-                        <label>Year of Award</label>
-                        <value>{{ $scholarData['year_of_award'] }}</value>
-                    </div>
-                    <div class="scholar-meta-item">
-                        <label>Clearance Date</label>
-                        <value>{{ $scholarData['clearance_date'] }}</value>
-                    </div>
-
-                    <div class="scholar-meta-item">
-                        <label>Course</label>
-                        <value>{{ $scholarData['course'] }}</value>
-                    </div>
-                    <div class="scholar-meta-item">
-                        <label>University</label>
-                        <value>{{ $scholarData['university'] }}</value>
-                    </div>
-
-                    <div class="scholar-meta-item">
-                        <label>Barangay/District</label>
-                        <value>{{ $scholarData['address'] }}</value>
-                    </div>
-                    <div class="scholar-meta-item">
-                        <label>Municipality</label>
-                        <value>{{ $scholarData['municipality'] }}</value>
-                    </div>
-
-                    <div class="scholar-meta-item">
-                        <label>Province</label>
-                        <value>{{ $scholarData['province'] }}</value>
-                    </div>
-                    <div class="scholar-meta-item">
-                        <label>Region</label>
-                        <value>{{ $scholarData['region'] }}</value>
-                    </div>
-
-                    <div class="scholar-meta-item">
-                        <label>Email</label>
-                        <value>{{ $scholarData['email'] }}</value>
-                    </div>
-                    <div class="scholar-meta-item">
-                        <label>Contact Number</label>
-                        <value>{{ $scholarData['contact'] }}</value>
-                    </div>
-
-                    <div class="scholar-meta-item">
-                        <label>Birthdate</label>
-                        <value>{{ $scholarData['birthdate'] }}</value>
-                    </div>
-                    <div class="scholar-meta-item">
-                        <label>Sex</label>
-                        <value>{{ $scholarData['sex'] }}</value>
-                    </div>
-                </div>
-
-                {{-- Bottom Section: Scanned Files Accordion --}}
-                <div class="scholar-drawer__scanned-section">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <span class="small text-muted fw-semibold text-uppercase" style="letter-spacing: 0.5px;">Scanned Files</span>
-                        <div class="folder-tab-actions">
-                            <a 
-                                href="{{ route('scholars.files.add', ['scholar' => $scholarId]) }}" 
-                                wire:navigate 
-                                class="btn-folder-action btn-folder-action--primary shadow-sm"
-                            >
-                                Add New Document
-                            </a>
-                            <button type="button" class="btn-folder-action btn-folder-action--secondary shadow-sm">
-                                Sort
-                            </button>
-                        </div>
-                    </div>
-
-                    @foreach ($file_groups as $folderName => $items)
-                        @php 
-                            $isFolderExpanded = in_array($folderName, $expandedFolders, true); 
-                        @endphp
-                        
-                        <div class="folder-accordion mb-2 {{ $isFolderExpanded ? 'folder-accordion--open' : '' }}">
-                            <button wire:click="toggleFolder('{{ $folderName }}')" type="button" class="folder-tab-btn">
-                                <span>{{ $folderName }}</span>
-                            </button>
-
-                            @if($isFolderExpanded)
-                                <div class="folder-accordion__content">
-                                    <div class="d-flex gap-3 overflow-auto pb-2">
-                                        @foreach ($items as $index => $file)
-                                            <div wire:click="openDocument('{{ $folderName }}', {{ $index }})" id="{{ $folderName }}" class="doc-thumbnail-card" role="button">
-                                                <div class="doc-thumbnail-card__preview">
-                                                    <div class="doc-mini-paper">
-                                                        <div class="doc-mini-header">
-                                                            <div class="doc-mini-logo"></div>
-                                                            <div class="doc-mini-title">{{ $file['file_type_name'] }}</div>
-                                                            <div class="doc-mini-sub">{{ $file['file_name'] }}</div>
-                                                        </div>
-                                                        <div class="doc-mini-body">
-                                                            <div class="doc-mini-line"></div>
-                                                            <div class="doc-mini-line short"></div>
-                                                            <div class="doc-mini-table"></div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                </div>
-                            @endif
-                        </div>
-                    @endforeach
+                    <br>
                 </div>
             </div>
         @endif
@@ -500,15 +712,18 @@ new class extends Component
             <div class="status-modal-card" wire:click.stop>
                 <div class="status-modal__header">
                     <h5 class="fw-bold">Update File Status</h5>
-                    <button wire:click="closeStatusModal" type="button" class="btn btn-link text-muted p-1 border-0 shadow-none">
+                    <button wire:click="closeStatusModal" type="button"
+                        class="btn btn-link text-muted p-1 border-0 shadow-none">
                         <i class="ph ph-x fs-5"></i>
                     </button>
                 </div>
                 <div class="status-modal__actions">
-                    <button wire:click="updateStatus('Not Cleared')" type="button" class="btn-status-option btn-status-option--not-cleared">
+                    <button wire:click="updateStatus('Not Cleared')" type="button"
+                        class="btn-status-option btn-status-option--not-cleared">
                         Not Cleared
                     </button>
-                    <button wire:click="updateStatus('Clear')" type="button" class="btn-status-option btn-status-option--clear">
+                    <button wire:click="updateStatus('Clear')" type="button"
+                        class="btn-status-option btn-status-option--clear">
                         Cleared
                     </button>
                 </div>
@@ -517,22 +732,330 @@ new class extends Component
     @endif
 </div>
 
+@assets
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+@endassets
+
 @script
 <script>
+    const DOWNLOAD_ACTION_ENUM = Object.freeze({
+        PRINT: 'PRINT',
+        DOWNLOAD: 'DOWNLOAD',
+    });
+
+    function loadCompiledImage(src) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = (err) => reject(err);
+            img.src = src;
+        });
+    }
+
+    function compressCompiledImage(img, quality = 1, maxWidth = 2480) {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        return canvas.toDataURL('image/jpeg', quality);
+    }
+
+    async function appendImagePageToPdf(doc, imgData, jsPDF) {
+        const imgObj = await loadCompiledImage(imgData);
+        const compressedImgData = compressCompiledImage(imgObj, 1);
+
+        const isLandscape = imgObj.width > imgObj.height;
+        const orientation = isLandscape ? 'landscape' : 'portrait';
+        const pageWidth = isLandscape ? 297 : 210;
+        const pageHeight = isLandscape ? 210 : 297;
+
+        if (!doc) {
+            doc = new jsPDF({
+                orientation: orientation,
+                unit: 'mm',
+                format: 'a4'
+            });
+        } else {
+            doc.addPage('a4', orientation);
+        }
+
+        const imgWidth = pageWidth;
+        let imgHeight = (imgObj.height * imgWidth) / imgObj.width;
+
+        if (imgHeight > pageHeight) {
+            imgHeight = pageHeight;
+        }
+
+        const x = (pageWidth - imgWidth) / 2;
+        const y = (pageHeight - imgHeight) / 2;
+
+        doc.addImage(compressedImgData, 'JPEG', x, y, imgWidth, imgHeight, undefined, 'NONE');
+
+        return doc;
+    }
+
+    function setCompiledActionButtonsBusy(isBusy, activeAction = null) {
+        const downloadBtn = document.getElementById('drawerDownloadCompiledBtn');
+        const printBtn = document.getElementById('drawerPrintCompiledBtn');
+
+        [downloadBtn, printBtn].forEach((btn) => {
+            if (!btn) return;
+            btn.disabled = isBusy;
+            btn.style.opacity = isBusy ? '0.65' : '';
+            btn.style.pointerEvents = isBusy ? 'none' : '';
+        });
+
+        if (downloadBtn) {
+            downloadBtn.innerHTML = isBusy && activeAction === DOWNLOAD_ACTION_ENUM.DOWNLOAD
+                ? '<i class="ph ph-spinner-gap ph-spin fs-5"></i><span>Compiling...</span>'
+                : '<i class="ph ph-download-simple fs-5"></i><span>Download</span>';
+        }
+
+        if (printBtn) {
+            printBtn.innerHTML = isBusy && activeAction === DOWNLOAD_ACTION_ENUM.PRINT
+                ? '<i class="ph ph-spinner-gap ph-spin fs-5"></i><span>Preparing...</span>'
+                : '<i class="ph ph-printer fs-5"></i><span>Print</span>';
+        }
+    }
+
+    async function mergeFiles(urls, action) {
+        if (!Array.isArray(urls) || urls.length === 0) {
+            console.warn('[mergeFiles] No URLs provided to merge.');
+            return null;
+        }
+
+        const jsPDF = window.jspdf?.jsPDF;
+        if (!jsPDF) {
+            throw new Error('The jsPDF library failed to load.');
+        }
+
+        if (typeof window.pdfjsLib !== 'undefined') {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        let doc = null;
+        console.log(`[mergeFiles] Starting merge for ${urls.length} file(s) [Action: ${action}]`);
+
+        for (let fileIdx = 0; fileIdx < urls.length; fileIdx++) {
+            const url = urls[fileIdx];
+            console.log(`[mergeFiles] (${fileIdx + 1}/${urls.length}) Fetching: ${url}`);
+
+            const response = await fetch(url, { credentials: 'same-origin' });
+            if (!response.ok) {
+                throw new Error(`Failed to fetch file (${response.status}): ${url}`);
+            }
+
+            const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
+            const arrayBuffer = await response.arrayBuffer();
+            console.log(
+                `[mergeFiles] (${fileIdx + 1}/${urls.length}) Downloaded ${arrayBuffer.byteLength} bytes (${contentType || 'application/pdf'})`
+            );
+
+            if (contentType.startsWith('image/')) {
+                const imgBlob = new Blob([arrayBuffer], { type: contentType });
+                const imgObjectUrl = URL.createObjectURL(imgBlob);
+                try {
+                    doc = await appendImagePageToPdf(doc, imgObjectUrl, jsPDF);
+                } finally {
+                    URL.revokeObjectURL(imgObjectUrl);
+                }
+                continue;
+            }
+
+            if (!window.pdfjsLib) {
+                throw new Error('The PDF.js library failed to load.');
+            }
+
+            const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            console.log(`[mergeFiles] (${fileIdx + 1}/${urls.length}) Rendering ${pdf.numPages} page(s)...`);
+
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                const page = await pdf.getPage(pageNum);
+                const viewport = page.getViewport({ scale: 2.0 });
+
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+
+                await page.render({ canvasContext: context, viewport: viewport }).promise;
+                const imgData = canvas.toDataURL('image/jpeg', 0.90);
+
+                doc = await appendImagePageToPdf(doc, imgData, jsPDF);
+                console.log(`[mergeFiles]   -> Added page ${pageNum}/${pdf.numPages}`);
+            }
+        }
+
+        if (!doc) {
+            throw new Error('No pages could be compiled into the PDF.');
+        }
+
+        const mergedBlob = doc.output('blob');
+        console.log(`[mergeFiles] Compiled singular PDF Blob (${mergedBlob.size} bytes).`);
+
+        const blobUrl = URL.createObjectURL(mergedBlob);
+
+        if (action === DOWNLOAD_ACTION_ENUM.DOWNLOAD) {
+            const rawTitle = document.querySelector('.download-panel__subtitle')?.textContent?.trim() || 'scholar';
+            const safeTitle = rawTitle.replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '');
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = `${safeTitle || 'scholar'}_compiled_documents.pdf`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+            console.log('[mergeFiles] Client-side download triggered.');
+        } else if (action === DOWNLOAD_ACTION_ENUM.PRINT) {
+            let printIframe = document.getElementById('scholarDrawerPrintIframe');
+            if (!printIframe) {
+                printIframe = document.createElement('iframe');
+                printIframe.id = 'scholarDrawerPrintIframe';
+                printIframe.style.display = 'none';
+                document.body.appendChild(printIframe);
+            }
+
+            printIframe.onload = () => {
+                setTimeout(() => {
+                    printIframe.contentWindow.focus();
+                    printIframe.contentWindow.print();
+                    console.log('[mergeFiles] Client-side print dialog triggered.');
+                }, 150);
+            };
+            printIframe.src = blobUrl;
+        }
+
+        return mergedBlob;
+    }
+
+    async function prepareUrl(action = DOWNLOAD_ACTION_ENUM.DOWNLOAD) {
+        const normalizedAction = String(action || '').toUpperCase();
+        if (!Object.values(DOWNLOAD_ACTION_ENUM).includes(normalizedAction)) {
+            console.error(`[prepareUrl] Invalid action "${action}". Expected "PRINT" or "DOWNLOAD".`);
+            return;
+        }
+
+        const allFolderLabel = document.querySelector('#download-all-folder > label');
+        const infoFolderLabel = document.querySelector('#download-information-folder > label');
+
+        const allSelected = allFolderLabel?.classList.contains('year-folder-header--selected') ?? false;
+        const includeInformation = infoFolderLabel?.classList.contains('year-folder-header--selected') ?? false;
+
+        const fileIndices = {
+            folder_name: [],
+            index: [],
+        };
+
+        const cardSelector = allSelected
+            ? '.scholar-drawer__download_scholars .download-doc-card'
+            : '.scholar-drawer__download_scholars .download-doc-card--selected';
+
+        const selectedCards = document.querySelectorAll(cardSelector);
+        selectedCards.forEach((card) => {
+            const folderName = card.getAttribute('data-folder-name');
+            const rawIndex = card.getAttribute('data-file-index');
+            const parsedIndex = Number(rawIndex);
+
+            if (folderName !== null && rawIndex !== null && !Number.isNaN(parsedIndex)) {
+                fileIndices.folder_name.push(folderName);
+                fileIndices.index.push(parsedIndex);
+            }
+        });
+
+        if (!allSelected && !includeInformation && fileIndices.folder_name.length === 0) {
+            Swal.fire({
+                title: 'No Files Selected',
+                text: 'Please select All, Information, or at least one document first.',
+                icon: 'info',
+                confirmButtonText: 'Okay',
+            });
+            return;
+        }
+
+        console.group(`[prepareUrl] Action: ${normalizedAction}`);
+        console.log('Selection summary:', { allSelected, includeInformation, fileIndices });
+        console.log('Requesting stream URLs from Livewire ($wire.getDownloadUrls)...');
+
+        setCompiledActionButtonsBusy(true, normalizedAction);
+
+        try {
+            const urls = await $wire
+                .getDownloadUrls(fileIndices, includeInformation, allSelected)
+                .then((resolvedUrls) => {
+                    console.log(`[prepareUrl] Received ${resolvedUrls.length} URL(s):`, resolvedUrls);
+                    return resolvedUrls;
+                });
+
+            if (!urls || urls.length === 0) {
+                console.warn('[prepareUrl] Server returned 0 downloadable URLs.');
+                Swal.fire({
+                    title: 'Nothing to Export',
+                    text: 'No streamable documents were found for the current selection.',
+                    icon: 'warning',
+                    confirmButtonText: 'Okay',
+                });
+                return;
+            }
+
+            await mergeFiles(urls, normalizedAction);
+            console.log(`[prepareUrl] Completed ${normalizedAction} pipeline successfully.`);
+        } catch (error) {
+            console.error('[prepareUrl] Pipeline failed:', error);
+            Swal.fire({
+                title: 'Export Failed',
+                text: error.message || 'An error occurred while preparing the compiled PDF.',
+                icon: 'error',
+                confirmButtonText: 'Close',
+            });
+        } finally {
+            setCompiledActionButtonsBusy(false);
+            console.groupEnd();
+        }
+    }
+
     document.addEventListener('click', async (event) => {
         // Find if the clicked element (or anything inside it) matches our delete button selector
         const deleteButton = event.target.closest('#deleteScholar');
 
-        if (deleteButton) { 
+        if (deleteButton) {
             event.preventDefault(); // Stop default button actions
             handleDeleteScholar();
             return;
         }
 
         const printButton = event.target.closest('#printScholar');
-        if (printButton){
+        if (printButton) {
             event.preventDefault();
             handlePrintScholar();
+            return;
+        }
+
+        const compiledDownloadBtn = event.target.closest('#drawerDownloadCompiledBtn');
+        if (compiledDownloadBtn) {
+            event.preventDefault();
+            prepareUrl(DOWNLOAD_ACTION_ENUM.DOWNLOAD);
+            return;
+        }
+
+        const compiledPrintBtn = event.target.closest('#drawerPrintCompiledBtn');
+        if (compiledPrintBtn) {
+            event.preventDefault();
+            prepareUrl(DOWNLOAD_ACTION_ENUM.PRINT);
             return;
         }
     });
@@ -549,7 +1072,7 @@ new class extends Component
     //             dropdownWrapper.hidden = !dropdownWrapper.hidden
     //         });
     //     }
-        
+
     //     const deleteButton = document.querySelector('#deleteScholar');
     //     if (!deleteButton){
     //         console.error('Unable to find delete button for scholars.')
@@ -561,7 +1084,7 @@ new class extends Component
     //     }
     // }
 
-    async function handleDeleteScholar(){
+    async function handleDeleteScholar() {
         // 1. Fetch file count asynchronously from your Livewire backend
         let numOfFiles = await $wire.getNumberOfFilesLinkedToScholar();
 
@@ -584,17 +1107,17 @@ new class extends Component
         });
     }
 
-    async function handlePrintScholar(){
+    async function handlePrintScholar() {
         let hasInfoSheet = await $wire.doesScholarHaveInfoSheet();
-        
-        if (!hasInfoSheet){
+
+        if (!hasInfoSheet) {
             Swal.fire({
                 title: 'Printing Scholar',
                 html: 'The scholar does not have an Info Sheet. Please upload an Info Sheet before printing.',
                 icon: 'warning',
                 draggable: true,
                 confirmButtonText: 'Okay'
-            });   
+            });
         } else {
             $wire.printScholar();
         }

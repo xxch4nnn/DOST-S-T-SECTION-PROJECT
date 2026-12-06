@@ -6,10 +6,14 @@ use App\Observers\ScholarObserver;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\File;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Laravel\Mcp\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use ZipArchive;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 #[Fillable(['first_name', 'middle_name', 'last_name', 'generational_suffix', 'year_of_award', 'scholarship_id', 'scholarship_type_id', 'spas_no', 'sex', 'birthdate', 'contact_number', 'email_address', 'school_id', 'course_id', 'home_address', 'barangay_id', 'municipality_id', 'province_id', 'region_id', 'clearance_status_id', 'clearance_date', 'for_disposal', 'fts_search_data'])]
 #[ObservedBy(ScholarObserver::class)]
@@ -108,31 +112,136 @@ class Scholar extends Model
 
     public function hasInfoSheet(): bool
     {
-        $hasDocument = Document::where('documentable_type', Scholar::class)
-            ->where('documentable_id', $this->id)
-            ->whereHas('versions', function ($query) {
-                $query->where('file_type_id', 3);
+        return $this->hasUploadedInfoSheet();
+    }
+
+    /**
+     * Check whether this scholar already has an active Information Sheet document.
+     */
+    private function hasUploadedInfoSheet(): bool
+    {
+        return $this->documents()
+            ->whereHas('currentVersion', function ($query) {
+                $query->where('file_type_id', 3)
+                    ->orWhereHas('fileType', fn ($q) => $q->where('name', 'Information Sheet'));
             })
             ->exists();
+    }
 
-        // dd($hasDocument);
-        
-        return $hasDocument;    
+    /**
+     * Generate and add a temporary Information Sheet PDF to the ZIP when none is uploaded.
+     */
+    private function appendTemporaryInfoSheetToZip(ZipArchive $zip, string $prefix = ''): void
+    {
+        if ($this->hasUploadedInfoSheet()) {
+            return;
+        }
+
+        $pdfBytes = $this->generateInfoSheetStream();
+        $zip->addFromString(
+            $prefix . 'documents/Information_Sheet/' . $this->defaultInfoSheetFilename(),
+            $pdfBytes
+        );
     }
 
     public function printInfoSheet(){
-        
+        return null; // Placeholder for now
+    }
+
+    /**
+     * Render the temporary scholar Information Sheet Blade view into raw PDF bytes.
+     *
+     * @throws \RuntimeException When barryvdh/laravel-dompdf is not installed.
+     */
+    public function generateInfoSheetStream(string $paper = 'a4', string $orientation = 'portrait'): string
+    {
+        if (! class_exists(Pdf::class)) {
+            throw new \RuntimeException(
+                'DomPDF is not installed. Run "composer require barryvdh/laravel-dompdf" to generate PDF info sheets.'
+            );
+        }
+
+        $this->loadMissing([
+            'scholarship',
+            'scholarshipType',
+            'school',
+            'course',
+            'region',
+            'province',
+            'municipality',
+            'barangay',
+            'clearanceStatus',
+        ]);
+
+        return Pdf::loadView('pdfs.temporary-info-sheet', [
+            'scholar' => $this,
+        ])
+            ->setPaper($paper, $orientation)
+            ->output();
+    }
+
+    /**
+     * Stream the temporary scholar Information Sheet PDF inline (e.g. for viewer or iframe printing).
+     */
+    public function streamInfoSheet(
+        ?string $filename = null,
+        string $paper = 'a4',
+        string $orientation = 'portrait',
+    ): StreamedResponse {
+        $pdfStream = $this->generateInfoSheetStream($paper, $orientation);
+        $resolvedName = $filename ?? $this->defaultInfoSheetFilename();
+
+        return response()->stream(
+            function () use ($pdfStream): void {
+                echo $pdfStream;
+            },
+            200,
+            [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="' . $resolvedName . '"',
+            ]
+        );
+    }
+
+    /**
+     * Return the temporary scholar Information Sheet PDF as a downloadable file response.
+     */
+    public function downloadInfoSheet(
+        ?string $filename = null,
+        string $paper = 'a4',
+        string $orientation = 'portrait',
+    ): StreamedResponse {
+        $pdfStream = $this->generateInfoSheetStream($paper, $orientation);
+        $resolvedName = $filename ?? $this->defaultInfoSheetFilename();
+
+        return response()->streamDownload(
+            function () use ($pdfStream): void {
+                echo $pdfStream;
+            },
+            $resolvedName,
+            [
+                'Content-Type' => 'application/pdf',
+            ]
+        );
+    }
+
+    protected function defaultInfoSheetFilename(): string
+    {
+        $identifier = $this->spas_no ?: "scholar_{$this->id}";
+        $safeName = Str::slug(trim("{$this->last_name}_{$this->first_name}_{$identifier}"), '_');
+
+        return ($safeName !== '' ? $safeName : 'temporary_info_sheet') . '_info_sheet.pdf';
     }
 
     // Function to delete the scholar
-    public static function deleteScholar($scholarID): bool{
-        $scholar = Scholar::findOrFail($scholarID);
-        if ($scholar){
+    public static function deleteScholar(int $scholarID): bool{
+        try {
+            $scholar = Scholar::findOrFail($scholarID);
             $scholar->delete();
             return true;
-        } else {
+        } catch (\Exception $e) {
             throw new \Exception('Unable to find scholar. (ID: ' . $scholarID . ')');
-            return false;
+                return false;
         }
     }
 
@@ -380,6 +489,9 @@ class Scholar extends Model
         // Insert the Text-related information
         $zip->addFromString($starting_name . '.json', $scholarJSON);    
         $zip->addFromString($starting_name . '.txt', $scholarTXT);
+
+        // Add a temporary PDF Info Sheet if the scholar has no uploaded Information Sheet
+        $this->appendTemporaryInfoSheetToZip($zip);
         
         // Iterate over every file type to generate files.
         foreach ($groupedDocuments as $key => $value) {
@@ -440,6 +552,9 @@ class Scholar extends Model
 
                 $zip->addFromString($internalFolderPrefix . $starting_name . '.json', $scholarJSON);
                 $zip->addFromString($internalFolderPrefix . $starting_name . '.txt', $scholarTXT);
+
+                // Add a temporary PDF Info Sheet if the scholar has no uploaded Information Sheet
+                $scholar->appendTemporaryInfoSheetToZip($zip, $internalFolderPrefix);
 
                 foreach ($groupedDocuments as $key => $value) {
                     foreach ($value as $file) {

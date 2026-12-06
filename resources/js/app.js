@@ -1,4 +1,5 @@
 import './bootstrap';
+import '@phosphor-icons/web/regular';
 import Swal from 'sweetalert2';
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
 Livewire.start();

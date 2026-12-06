@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Document;
 use App\Models\File;
+use App\Models\Scholar;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -99,5 +100,15 @@ class DocumentController extends Controller
         $document = Document::findOrFail($documentId);
         $document->delete();
         return to_route('scholars.show', $document->scholar_id);
+    }
+
+    /**
+     * Stream a scholar's generated temporary Information Sheet PDF inline.
+     */
+    public function viewTemporaryInfoSheet(Scholar $scholar)
+    {
+        session_write_close();
+
+        return $scholar->streamInfoSheet();
     }
 }
