@@ -48,6 +48,26 @@
                             </div>
                         </div>
 
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group-custom">
+                                    <label for="date_issued">Date Issued</label>
+                                    <input type="date" wire:model="date_issued" id="date_issued" class="form-control">
+                                    @error('date_issued') <span class="text-danger small">{{ $message }}</span>
+                                    @enderror
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-group-custom">
+                                    <label for="date_received">Date Received</label>
+                                    <input type="date" wire:model="date_received" id="date_received"
+                                        class="form-control">
+                                    @error('date_received') <span class="text-danger small">{{ $message }}</span>
+                                    @enderror
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Error boundary for JS compilation -->
                         @error('compiledPdf')
                             <div class="alert alert-danger p-2 small mt-2">{{ $message }}</div>
@@ -87,8 +107,9 @@
                         </div>
 
                         <div class="editor-actions">
-                            <a href="{{ $return_url }}" class="btn-cancel" wire:navigate>Cancel</a>
-                            <button type="submit" id="submit_btn" class="btn-compile">
+                            <a href="{{ $return_url . "?open_scholar=" . $scholar->id }}" class="btn-cancel"
+                                wire:navigate>Cancel</a>
+                            <button type="submit" id="submit_btn" class="btn-compile" disabled wire:ignore>
                                 <i class="ph ph-files"></i>
                                 <span>Save Edits & Compile PDF</span>
                             </button>
@@ -100,12 +121,14 @@
     </div>
 
     {{-- Prepares the packages used to split and create of PDFs --}}
-    <script type='module' src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+    @assets
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    @endassets
 
     @script
-    <script type="module">
+    <script>
         // Use Livewire's script scope to prevent globals leaking
         const fileTypeSelect = document.getElementById('file_type');
         const fileInput = document.getElementById("uploaded_files");
@@ -118,17 +141,38 @@
 
         let isCompiling = false;
 
-        // Code to prepare the sortable
-        if (previewContainer && typeof window.Sortable !== 'undefined') {
-            new window.Sortable(previewContainer, {
-                animation: 300,
-                easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+        function initPreviewSortable(attempt = 0) {
+            if (!previewContainer) return;
+
+            if (typeof window.Sortable === 'undefined') {
+                if (attempt < 20) {
+                    setTimeout(() => initPreviewSortable(attempt + 1), 100);
+                } else {
+                    console.error('SortableJS failed to load.');
+                }
+                return;
+            }
+
+            if (previewContainer._sortableInstance) {
+                previewContainer._sortableInstance.destroy();
+            }
+
+            previewContainer._sortableInstance = new window.Sortable(previewContainer, {
+                draggable: '.preview-card-item',
+                filter: '.btn-remove-page',
+                preventOnFilter: false,
+                animation: 250,
+                easing: 'cubic-bezier(0.25, 1, 0.5, 1)',
                 ghostClass: 'sortable-ghost',
+                chosenClass: 'sortable-chosen',
                 forceFallback: true,
                 fallbackClass: 'sortable-fallback',
+                swapThreshold: 0.65,
                 onEnd: updatePreviewNumbers
             });
         }
+
+        initPreviewSortable();
 
         // if (!dropzone) {
         //     console.error('Dropzone element not found!');
@@ -147,7 +191,7 @@
          * Get the pre-existing div and prepare to append children to them
          * Load the necessary data following the art style and logic of the edit.blade.php
          * 
-         * addEventListener('change', generateMetadataFields);
+         * addEventListener('change', getMetadataFields);
          */
         async function getMetadataFields(selectedTypeId = null) {
             if (!metadataContainer) return;
@@ -158,6 +202,7 @@
             const fileType = fileTypes.find(ft => ft.id == currentId);
 
             if (!fileType || !fileType['metadata_template']) {
+                updateSubmitButtonState();
                 return;
             }
 
@@ -256,10 +301,12 @@
                                 }
                                 select.appendChild(opt);
                             });
+                            updateSubmitButtonState();
                         })
                         .catch(error => {
                             console.error('Error fetching foreign key data:', error);
                             select.innerHTML = '<option value="" disabled>Error loading options</option>';
+                            updateSubmitButtonState();
                         });
                 } else {
                     const input = document.createElement('input');
@@ -282,22 +329,60 @@
 
                 metadataContainer.appendChild(wrapper);
             }
+
+            updateSubmitButtonState();
+        }
+
+        function updateSubmitButtonState() {
+            if (!submitBtn || isCompiling) return;
+
+            const hasValidDocumentType = Boolean(
+                fileTypeSelect &&
+                fileTypeSelect.value !== '' &&
+                String(fileTypeSelect.value) !== '-1'
+            );
+
+            const hasUploadedFile = Boolean(
+                previewContainer &&
+                previewContainer.querySelectorAll('.preview-card-item').length > 0
+            );
+
+            const requiredMetaControls = metadataContainer
+                ? Array.from(metadataContainer.querySelectorAll('input[required], select[required], textarea[required]'))
+                : [];
+
+            const hasValidMetadata = requiredMetaControls.every((control) => {
+                if (control.disabled) return false;
+                const val = String(control.value ?? '').trim();
+                return val !== '' && control.checkValidity();
+            });
+
+            submitBtn.disabled = !(hasValidDocumentType && hasUploadedFile && hasValidMetadata);
         }
 
         // Initial render
         getMetadataFields(@js($file_type_id));
+        updateSubmitButtonState();
 
         // Listen for DOM select change
         if (fileTypeSelect) {
             fileTypeSelect.addEventListener('change', function (e) {
                 getMetadataFields(e.target.value);
+                updateSubmitButtonState();
             });
+        }
+
+        // Re-validate whenever dynamic metadata inputs/selects change
+        if (metadataContainer) {
+            metadataContainer.addEventListener('input', updateSubmitButtonState);
+            metadataContainer.addEventListener('change', updateSubmitButtonState);
         }
 
         // Listen for Livewire property changes
         if (typeof $wire !== 'undefined') {
             $wire.watch('file_type_id', (newVal) => {
                 getMetadataFields(newVal);
+                updateSubmitButtonState();
             });
         }
 
@@ -443,6 +528,7 @@
 
             const img = document.createElement('img');
             img.src = dataUrl;
+            img.draggable = false;
 
             mediaContainer.appendChild(deleteBtn);
             mediaContainer.appendChild(img);
@@ -509,8 +595,12 @@
                     updatePreviewNumbers();
                 };
 
+                const img = document.createElement('img');
+                img.src = canvas.toDataURL('image/png');
+                img.draggable = false;
+
                 mediaContainer.appendChild(deleteBtn);
-                mediaContainer.appendChild(canvas);
+                mediaContainer.appendChild(img);
 
                 const meta = document.createElement('div');
                 meta.className = 'preview-meta';
@@ -563,6 +653,8 @@
                     }
                 }
             }
+
+            updateSubmitButtonState();
         }
 
         function loadImage(src) {
@@ -727,8 +819,8 @@
                 console.error(error);
                 alert('Error compiling PDF: ' + error.message);
                 submitBtn.innerHTML = originalBtnHtml;
-                submitBtn.disabled = false;
                 isCompiling = false;
+                updateSubmitButtonState();
             }
         });
     </script>

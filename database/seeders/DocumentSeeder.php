@@ -24,6 +24,7 @@ class DocumentSeeder extends Seeder
                 'file_path' => $seeder_file_path.'/Certificate_Of_Registration/MACLANG_COR 3rd Year 2nd Sem.pdf',
                 'scholar_id' => 1,
                 'date_issued' => '2026-01-12',
+                'date_received' => '2026-01-12',
                 'metadata' => [
                     'semester' => '2nd Semester',
                     'year' => 2026,
@@ -33,6 +34,7 @@ class DocumentSeeder extends Seeder
                 'file_path' => $seeder_file_path.'/Certificate_Of_Registration/MACLANG_COR 3rd Year 3rd Sem.pdf',
                 'scholar_id' => 1,
                 'date_issued' => '2026-06-10',
+                'date_received' => '2026-01-12',
                 'metadata' => [
                     'semester' => 'Off-Semester',
                     'year' => 2026,
@@ -42,6 +44,7 @@ class DocumentSeeder extends Seeder
                 'file_path' => $seeder_file_path.'/Certificate_Of_Grades/MACLANG_COG_1st Year 1st Sem.pdf',
                 'scholar_id' => 1,
                 'date_issued' => '2026-07-28',
+                'date_received' => '2026-01-12',
                 'metadata' => [
                     'semester' => '1st Semester',
                     'year' => 2023,
@@ -51,6 +54,7 @@ class DocumentSeeder extends Seeder
                 'file_path' => $seeder_file_path.'/Certificate_Of_Grades/MACLANG_COG_3rd Year 2nd Sem.pdf',
                 'scholar_id' => 1,
                 'date_issued' => '2026-07-28',
+                'date_received' => '2026-01-12',
                 'metadata' => [
                     'semester' => '2nd Semester',
                     'year' => 2026,
@@ -60,6 +64,7 @@ class DocumentSeeder extends Seeder
                 'file_path' => $seeder_file_path.'/Certificate_Of_Grades/Memo-20260508-02-Conduct-of-Special-Internal-Elections-for-Clubs-and-Organizations (1).pdf',
                 'scholar_id' => 1,
                 'date_issued' => '2026-05-08',
+                'date_received' => '2026-01-12',
                 'metadata' => [
                     'series_number' => '20260508',
                     'subject' => 'Conduct of Special Internal Elections for Clubs and Organizations',
@@ -71,6 +76,7 @@ class DocumentSeeder extends Seeder
                 'file_path' => $seeder_file_path.'/Certificate_Of_Grades/TestToDelete.pdf',
                 'scholar_id' => 1,
                 'date_issued' => '2026-07-28',
+                'date_received' => '2026-01-12',
                 'metadata' => [
                     'semester' => '2nd Semester',
                     'year' => 2026,
@@ -125,6 +131,7 @@ class DocumentSeeder extends Seeder
                     'documentable_type' => Scholar::class,
                     'documentable_id' => (string) $group['scholar_id'],
                     'date_issued' => $group['date_issued'],
+                    'date_received' => $group['date_received'],
                     'status' => 'active',
                     'metadata' => $group['metadata'] ?? [],
                 ],

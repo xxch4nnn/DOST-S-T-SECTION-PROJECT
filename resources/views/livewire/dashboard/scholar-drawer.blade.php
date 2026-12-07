@@ -298,24 +298,66 @@ new class extends Component {
         }
     }
 
-    public function downloadScholar(bool $all = false, bool $info = false, array $fileCombination = [])
+    public function downloadScholar(array $fileIndices = [], bool $includeInformation = false, bool $selectAll = false)
     {
-        dd($all, $info, $fileCombination);
-        // $scholar = Scholar::find($this->scholarId);
+        $scholar = Scholar::find($this->scholarId);
 
-        // if (!$scholar) {
-        //     $this->dispatch('swal:error', message: 'Unable to find the selected scholar.');
+        if (!$scholar) {
+            $this->dispatch('swal:error', message: 'Unable to find the selected scholar.');
+            return null;
+        }
 
-        //     return null;
-        // }
+        try {
+            if ($selectAll === true) {
+                $zipPath = $scholar->downloadAllScholarDocuments();
+            } else {
+                $data = $this->cachedScholarData ?? $this->loadScholar();
+                $fileGroups = $data['file_groups'] ?? [];
 
-        // $zipPath = $scholar->downloadScholar();
+                $fileTypes = [];
+                $uuids = [];
 
-        // if ($zipPath) {
-        //     return response()->download($zipPath)->deleteFileAfterSend(true);
-        // }
+                $folderNames = $fileIndices['folder_name'] ?? [];
+                $indices = $fileIndices['index'] ?? [];
 
-        // return;
+                foreach ($folderNames as $i => $folderName) {
+                    if (!array_key_exists($i, $indices)) {
+                        continue;
+                    }
+
+                    $index = (int) $indices[$i];
+                    $document = $fileGroups[$folderName][$index] ?? null;
+
+                    if (!$document || empty($document['uuid'])) {
+                        continue;
+                    }
+
+                    $resolvedType = (string) ($document['file_type_name'] ?? $folderName);
+                    if (!in_array($resolvedType, $fileTypes, true)) {
+                        $fileTypes[] = $resolvedType;
+                    }
+
+                    $uuid = (string) $document['uuid'];
+                    if (!in_array($uuid, $uuids, true)) {
+                        $uuids[] = $uuid;
+                    }
+                }
+
+                $zipPath = $scholar->downloadSelectedScholarDocuments(
+                    $fileTypes,
+                    $uuids,
+                    $includeInformation
+                );
+            }
+
+            if ($zipPath) {
+                return response()->download($zipPath)->deleteFileAfterSend(true);
+            }
+        } catch (\Throwable $e) {
+            $this->dispatch('swal:error', message: $e->getMessage());
+        }
+
+        return null;
     }
 
     /**
@@ -405,34 +447,33 @@ new class extends Component {
                     <div class="scholar-drawer__header">
                         <div class="d-flex align-items-center justify-content-between">
                             <h2 class="scholar-drawer__title">{{ $scholarData['name'] }}</h2>
-                            <div class="d-flex align-items-center gap-2">
+                            <div class="d-flex align-items-center gap-2" x-data="{ actionMenu: false }"
+                                @click.outside="actionMenu = false">
                                 <span
                                     class="badge {{ in_array(($scholarData['status'] ?? ''), ['Cleared', 'Clear'], true) ? 'badge-status-cleared' : 'badge-status-not-cleared' }} rounded-pill px-3 py-1 fs-7">
                                     {{ $scholarData['status'] }}
                                 </span>
                                 <div class="scholar-action-dropdown-wrapper">
-                                    <button wire:click="toggleActionMenu" type="button"
+                                    <button x-modal="actionMenu" type="button"
                                         class="btn btn-link text-muted p-0 border-0 shadow-none text-decoration-none">
                                         <i class="ph ph-dots-three-vertical fs-5"></i>
                                     </button>
-                                    @if($showActionMenu)
-                                        <div class="scholar-action-dropdown">
-                                            <button wire:click="openStatusModal" type="button" class="dropdown-item-btn">
-                                                <i class="ph ph-arrows-counter-clockwise fs-6 text-primary"></i>
-                                                <span>Update Status</span>
-                                            </button>
-                                            <a href="{{ route('scholars.edit', $scholarData['id'] ?? $scholarId ?? 1) }}"
-                                                wire:navigate class="dropdown-item-btn text-decoration-none">
-                                                <i class="ph ph-pencil-simple fs-6 text-secondary"></i>
-                                                <span>Edit Scholar</span>
-                                            </a>
-                                            <button type="button" class="dropdown-item-btn dropdown-item-btn--danger"
-                                                id="deleteScholar">
-                                                <i class="ph ph-trash fs-6 text-danger"></i>
-                                                <span>Delete Scholar</span>
-                                            </button>
-                                        </div>
-                                    @endif
+                                    <div class="scholar-action-dropdown" x-show="showActionMenu" x-cloak>
+                                        <button wire:click="openStatusModal" type="button" class="dropdown-item-btn">
+                                            <i class="ph ph-arrows-counter-clockwise fs-6 text-primary"></i>
+                                            <span>Update Status</span>
+                                        </button>
+                                        <a href="{{ route('scholars.edit', $scholarData['id'] ?? $scholarId ?? 1) }}"
+                                            wire:navigate class="dropdown-item-btn text-decoration-none">
+                                            <i class="ph ph-pencil-simple fs-6 text-secondary"></i>
+                                            <span>Edit Scholar</span>
+                                        </a>
+                                        <button type="button" class="dropdown-item-btn dropdown-item-btn--danger"
+                                            id="deleteScholar">
+                                            <i class="ph ph-trash fs-6 text-danger"></i>
+                                            <span>Delete Scholar</span>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -567,6 +608,7 @@ new class extends Component {
                 </div>
 
                 <div class="scholar-drawer__download_scholars" x-show="download" x-cloak
+                    wire:key="download-panel-{{ $scholarId }}"
                     x-data="{ selectAll: false, selectInfo: false, selectDocs: false, docsOpen: true }">
                     {{-- Top Back Navigation --}}
                     <div class="download-panel__top">
@@ -578,8 +620,8 @@ new class extends Component {
 
                     <hr class="my-3 text-secondary opacity-25">
 
-                    <div class="download-panel__heading">
-                        <h3 class="download-panel__title">Print or Download Scholarly Documents</h3>
+                    <div class="download-panel__heading mt-2">
+                        <h2 class="download-panel__title">Export Scholarly Documents</h2>
                         <p class="download-panel__subtitle mb-0">{{ $scholarData['name'] }}</p>
                     </div>
 
@@ -590,8 +632,8 @@ new class extends Component {
                             <label class="year-folder-header download-folder-header"
                                 :class="{ 'year-folder-header--selected': selectAll }">
                                 <div class="year-folder-tab">
-                                    <input type="checkbox" class="year-folder-checkbox" x-model="selectAll"
-                                        @change="selectInfo = selectAll; selectDocs = selectAll;">
+                                    <input type="checkbox" id="download-all-checkbox" class="year-folder-checkbox"
+                                        x-model="selectAll" @change="toggleAllSelection(selectAll)">
                                     <span class="year-folder-title download-folder-title">Select All Documents</span>
                                 </div>
                             </label>
@@ -602,8 +644,8 @@ new class extends Component {
                             <label class="year-folder-header download-folder-header"
                                 :class="{ 'year-folder-header--selected': selectInfo }">
                                 <div class="year-folder-tab">
-                                    <input type="checkbox" class="year-folder-checkbox" x-model="selectInfo"
-                                        @change="selectAll = selectInfo && selectDocs;">
+                                    <input type="checkbox" id="download-information-checkbox" class="year-folder-checkbox"
+                                        x-model="selectInfo" @change="toggleInformationSelection(selectInfo)">
                                     <span class="year-folder-title download-folder-title">Information Sheet</span>
                                 </div>
                             </label>
@@ -615,8 +657,9 @@ new class extends Component {
                                 :class="{'year-folder-header--selected': selectDocs, 'year-folder-header--expanded': docsOpen}"
                                 @click="docsOpen = !docsOpen">
                                 <div class="year-folder-tab">
-                                    <input type="checkbox" class="year-folder-checkbox" x-model="selectDocs" @click.stop
-                                        @change="selectAll = selectInfo && selectDocs;">
+                                    <input type="checkbox" id="download-scholar-documents-checkbox"
+                                        class="year-folder-checkbox" x-model="selectDocs" @click.stop
+                                        @change="toggleScholarlyDocumentsSelection(selectDocs)">
                                     <span class="year-folder-title download-folder-title">Scholarly Documents</span>
                                 </div>
                                 <i class="ph ph-caret-right download-folder-chevron"
@@ -633,13 +676,18 @@ new class extends Component {
                                     {{-- Internal grid holding the document Types from $file_groups --}}
                                     <div class="scholars-grid download-types-grid">
                                         @foreach ($file_groups as $folderName => $items)
-                                            <div class="scholar-grid-card download-type-card"
-                                                x-data="{ typeOpen: true, typeSelected: false }"
-                                                :class="{ 'border-2 border-accent download-type-card--selected': typeSelected }">
+                                            {{-- Skip rendering information sheets --}}
+                                            @if ($folderName === 'Information Sheet')
+                                                @continue
+                                            @endif
+
+                                            <div class="scholar-grid-card download-type-card" data-folder-name="{{ $folderName }}"
+                                                x-data="{ typeOpen: true }">
                                                 <div class="download-type-card__header" @click="typeOpen = !typeOpen">
                                                     <div class="download-type-card__left">
-                                                        <input type="checkbox" class="year-folder-checkbox" x-model="typeSelected"
-                                                            @click.stop>
+                                                        <input type="checkbox" class="year-folder-checkbox download-type-checkbox"
+                                                            data-folder-name="{{ $folderName }}" @click.stop
+                                                            @change="toggleFileTypeSelection($el.dataset.folderName, $el.checked)">
                                                         <span class="download-type-card__title">{{ $folderName }}</span>
                                                         <span class="download-type-card__count">{{ count($items) }}</span>
                                                     </div>
@@ -651,14 +699,15 @@ new class extends Component {
                                                 <div class="download-type-card__docs" x-show="typeOpen" x-cloak>
                                                     @foreach ($items as $index => $file)
                                                         <div class="doc-thumbnail-card download-doc-card"
-                                                            data-folder-name="{{ $folderName }}" data-file-index={{ $index }}
-                                                            x-data="{ docSelected: false }"
-                                                            :class="{ 'download-doc-card--selected': docSelected || typeSelected || selectDocs }"
-                                                            @click="docSelected = !docSelected" role="button">
+                                                            data-folder-name="{{ $folderName }}" data-file-index="{{ $index }}"
+                                                            role="button">
                                                             <div class="download-doc-card__check">
-                                                                <input type="checkbox" class="year-folder-checkbox"
-                                                                    :checked="docSelected || typeSelected || selectDocs"
-                                                                    @click.stop="docSelected = !docSelected">
+                                                                <input type="checkbox"
+                                                                    class="year-folder-checkbox download-doc-checkbox"
+                                                                    id="{{ 'file_checkbox_' . $folderName . '_' . $index }}"
+                                                                    data-folder-name="{{ $folderName }}" data-file-index="{{ $index }}"
+                                                                    @click.stop
+                                                                    @change="toggleFileSelection($el.dataset.folderName, Number($el.dataset.fileIndex), $el.checked)">
                                                             </div>
                                                             <div class="doc-thumbnail-card__preview">
                                                                 <div class="doc-mini-paper">
@@ -832,9 +881,9 @@ new class extends Component {
         }
     }
 
-    async function mergeFiles(urls, action) {
+    async function mergeFiles(urls) {
         if (!Array.isArray(urls) || urls.length === 0) {
-            console.warn('[mergeFiles] No URLs provided to merge.');
+            console.warn('[mergeFiles] No URLs provided to print.');
             return null;
         }
 
@@ -849,7 +898,7 @@ new class extends Component {
         }
 
         let doc = null;
-        console.log(`[mergeFiles] Starting merge for ${urls.length} file(s) [Action: ${action}]`);
+        console.log(`[mergeFiles] Merging ${urls.length} file(s) for printing...`);
 
         for (let fileIdx = 0; fileIdx < urls.length; fileIdx++) {
             const url = urls[fileIdx];
@@ -909,36 +958,27 @@ new class extends Component {
         console.log(`[mergeFiles] Compiled singular PDF Blob (${mergedBlob.size} bytes).`);
 
         const blobUrl = URL.createObjectURL(mergedBlob);
-
-        if (action === DOWNLOAD_ACTION_ENUM.DOWNLOAD) {
-            const rawTitle = document.querySelector('.download-panel__subtitle')?.textContent?.trim() || 'scholar';
-            const safeTitle = rawTitle.replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '');
-            const link = document.createElement('a');
-            link.href = blobUrl;
-            link.download = `${safeTitle || 'scholar'}_compiled_documents.pdf`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-            console.log('[mergeFiles] Client-side download triggered.');
-        } else if (action === DOWNLOAD_ACTION_ENUM.PRINT) {
-            let printIframe = document.getElementById('scholarDrawerPrintIframe');
-            if (!printIframe) {
-                printIframe = document.createElement('iframe');
-                printIframe.id = 'scholarDrawerPrintIframe';
-                printIframe.style.display = 'none';
-                document.body.appendChild(printIframe);
-            }
-
-            printIframe.onload = () => {
-                setTimeout(() => {
-                    printIframe.contentWindow.focus();
-                    printIframe.contentWindow.print();
-                    console.log('[mergeFiles] Client-side print dialog triggered.');
-                }, 150);
-            };
-            printIframe.src = blobUrl;
+        let printIframe = document.getElementById('scholarDrawerPrintIframe');
+        if (!printIframe) {
+            printIframe = document.createElement('iframe');
+            printIframe.id = 'scholarDrawerPrintIframe';
+            printIframe.style.display = 'none';
+            document.body.appendChild(printIframe);
         }
+
+        if (printIframe.dataset.blobUrl) {
+            URL.revokeObjectURL(printIframe.dataset.blobUrl);
+        }
+        printIframe.dataset.blobUrl = blobUrl;
+
+        printIframe.onload = () => {
+            setTimeout(() => {
+                printIframe.contentWindow.focus();
+                printIframe.contentWindow.print();
+                console.log('[mergeFiles] Client-side print dialog triggered.');
+            }, 150);
+        };
+        printIframe.src = blobUrl;
 
         return mergedBlob;
     }
@@ -980,10 +1020,28 @@ new class extends Component {
         if (!allSelected && !includeInformation && fileIndices.folder_name.length === 0) {
             Swal.fire({
                 title: 'No Files Selected',
-                text: 'Please select All, Information, or at least one document first.',
+                text: 'You cannot download or print an empty file silly! \n\n Please pick "Select All Documents", "Information Sheet", or at least one document first.',
                 icon: 'info',
                 confirmButtonText: 'Okay',
             });
+            return;
+        }
+
+        if (normalizedAction === DOWNLOAD_ACTION_ENUM.DOWNLOAD) {
+            setCompiledActionButtonsBusy(true, normalizedAction);
+            try {
+                await $wire.downloadScholar(fileIndices, includeInformation, allSelected);
+            } catch (error) {
+                console.error('[prepareUrl] ZIP download failed:', error);
+                Swal.fire({
+                    title: 'Download Failed',
+                    text: error.message || 'An error occurred while creating the ZIP archive.',
+                    icon: 'error',
+                    confirmButtonText: 'Close',
+                });
+            } finally {
+                setCompiledActionButtonsBusy(false);
+            }
             return;
         }
 
@@ -1012,8 +1070,8 @@ new class extends Component {
                 return;
             }
 
-            await mergeFiles(urls, normalizedAction);
-            console.log(`[prepareUrl] Completed ${normalizedAction} pipeline successfully.`);
+            await mergeFiles(urls);
+            console.log('[prepareUrl] Completed PRINT pipeline successfully.');
         } catch (error) {
             console.error('[prepareUrl] Pipeline failed:', error);
             Swal.fire({
@@ -1058,7 +1116,211 @@ new class extends Component {
             prepareUrl(DOWNLOAD_ACTION_ENUM.PRINT);
             return;
         }
+
+        const docCard = event.target.closest('.scholar-drawer__download_scholars .download-doc-card');
+        if (docCard && !event.target.closest('.download-doc-checkbox')) {
+            const folderName = docCard.getAttribute('data-folder-name');
+            const rawIndex = docCard.getAttribute('data-file-index');
+            if (folderName !== null && rawIndex !== null) {
+                toggleFileSelection(folderName, Number(rawIndex));
+            }
+            return;
+        }
     });
+
+    function getDownloadPanelAlpineData() {
+        const panel = document.querySelector('.scholar-drawer__download_scholars');
+        if (!panel || typeof window.Alpine === 'undefined') return null;
+        try {
+            return window.Alpine.$data(panel);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function setDocCardState(docDiv, isSelected) {
+        if (!docDiv) return;
+        docDiv.classList.toggle('download-doc-card--selected', isSelected);
+        const checkbox = docDiv.querySelector('.download-doc-checkbox');
+        if (checkbox) {
+            checkbox.checked = isSelected;
+        }
+    }
+
+    function setTypeCardState(typeDiv, isSelected) {
+        if (!typeDiv) return;
+        typeDiv.classList.toggle('border-2', isSelected);
+        typeDiv.classList.toggle('border-accent', isSelected);
+        typeDiv.classList.toggle('download-type-card--selected', isSelected);
+        const typeCheckbox = typeDiv.querySelector('.download-type-checkbox');
+        if (typeCheckbox) {
+            typeCheckbox.checked = isSelected;
+        }
+    }
+
+    function syncSelectAllState() {
+        const allFolder = document.getElementById('download-all-folder');
+        const infoFolder = document.getElementById('download-information-folder');
+        const docsFolder = document.getElementById('download-scholar-documents-folder');
+
+        const infoSelected = infoFolder?.querySelector(':scope > label')?.classList.contains('year-folder-header--selected') ?? false;
+        const docsSelected = docsFolder?.querySelector(':scope > .year-folder-header')?.classList.contains('year-folder-header--selected') ?? false;
+
+        const allSelected = infoSelected && docsSelected;
+
+        const allLabel = allFolder?.querySelector(':scope > label');
+        const allCheckbox = document.getElementById('download-all-checkbox');
+        if (allLabel) allLabel.classList.toggle('year-folder-header--selected', allSelected);
+        if (allCheckbox) allCheckbox.checked = allSelected;
+
+        const alpineData = getDownloadPanelAlpineData();
+        if (alpineData) {
+            alpineData.selectInfo = infoSelected;
+            alpineData.selectDocs = docsSelected;
+            alpineData.selectAll = allSelected;
+        }
+    }
+
+    function syncScholarlyDocumentsState() {
+        const docsFolder = document.getElementById('download-scholar-documents-folder');
+        if (!docsFolder) return;
+
+        const typeDivs = Array.from(docsFolder.querySelectorAll('.download-type-card'));
+        const docDivs = Array.from(docsFolder.querySelectorAll('.download-doc-card'));
+
+        const allTypesSelected = typeDivs.length > 0 && typeDivs.every(
+            (typeDiv) => typeDiv.classList.contains('download-type-card--selected')
+        );
+        const allDocsSelected = docDivs.length > 0 && docDivs.every(
+            (docDiv) => docDiv.classList.contains('download-doc-card--selected')
+        );
+
+        const docsSelected = typeDivs.length > 0 ? (allTypesSelected && allDocsSelected) : false;
+
+        const docsHeader = docsFolder.querySelector(':scope > .year-folder-header');
+        const docsCheckbox = document.getElementById('download-scholar-documents-checkbox');
+        if (docsHeader) docsHeader.classList.toggle('year-folder-header--selected', docsSelected);
+        if (docsCheckbox) docsCheckbox.checked = docsSelected;
+
+        const alpineData = getDownloadPanelAlpineData();
+        if (alpineData) {
+            alpineData.selectDocs = docsSelected;
+        }
+
+        syncSelectAllState();
+    }
+
+    function syncTypeCardFromDocs(typeDiv) {
+        if (!typeDiv) return;
+        const docDivs = Array.from(typeDiv.querySelectorAll('.download-doc-card'));
+        const allSelected = docDivs.length > 0 && docDivs.every(
+            (doc) => doc.classList.contains('download-doc-card--selected')
+        );
+
+        setTypeCardState(typeDiv, allSelected);
+        syncScholarlyDocumentsState();
+    }
+
+    function toggleFileSelection(folderName, fileIndex, explicitSelected = null) {
+        const checkbox = document.getElementById(`file_checkbox_${folderName}_${fileIndex}`);
+        const docDiv = checkbox
+            ? checkbox.closest('.download-doc-card')
+            : Array.from(document.querySelectorAll('.scholar-drawer__download_scholars .download-doc-card'))
+                .find((el) => el.dataset.folderName === String(folderName) && Number(el.dataset.fileIndex) === Number(fileIndex));
+
+        if (!docDiv) return;
+
+        const shouldSelect = explicitSelected !== null
+            ? Boolean(explicitSelected)
+            : !docDiv.classList.contains('download-doc-card--selected');
+
+        setDocCardState(docDiv, shouldSelect);
+
+        const typeDiv = docDiv.closest('.download-type-card');
+        syncTypeCardFromDocs(typeDiv);
+    }
+
+    function toggleFileTypeSelection(folderName, explicitSelected = null, shouldSyncParents = true) {
+        const typeDiv = Array.from(document.querySelectorAll('.scholar-drawer__download_scholars .download-type-card'))
+            .find((el) => el.dataset.folderName === String(folderName));
+
+        if (!typeDiv) return;
+
+        const shouldSelect = explicitSelected !== null
+            ? Boolean(explicitSelected)
+            : !typeDiv.classList.contains('download-type-card--selected');
+
+        setTypeCardState(typeDiv, shouldSelect);
+
+        const docDivs = typeDiv.querySelectorAll('.download-doc-card');
+        docDivs.forEach((docDiv) => setDocCardState(docDiv, shouldSelect));
+
+        if (shouldSyncParents) {
+            syncScholarlyDocumentsState();
+        }
+    }
+
+    function toggleScholarlyDocumentsSelection(isSelected) {
+        const docsFolder = document.getElementById('download-scholar-documents-folder');
+        if (!docsFolder) return;
+
+        const shouldSelect = Boolean(isSelected);
+        const docsHeader = docsFolder.querySelector(':scope > .year-folder-header');
+        const docsCheckbox = document.getElementById('download-scholar-documents-checkbox');
+
+        if (docsHeader) docsHeader.classList.toggle('year-folder-header--selected', shouldSelect);
+        if (docsCheckbox) docsCheckbox.checked = shouldSelect;
+
+        const typeDivs = docsFolder.querySelectorAll('.download-type-card');
+        typeDivs.forEach((typeDiv) => {
+            toggleFileTypeSelection(typeDiv.dataset.folderName, shouldSelect, false);
+        });
+
+        const alpineData = getDownloadPanelAlpineData();
+        if (alpineData) {
+            alpineData.selectDocs = shouldSelect;
+        }
+
+        syncSelectAllState();
+    }
+
+    function toggleInformationSelection(isSelected) {
+        const infoFolder = document.getElementById('download-information-folder');
+        if (!infoFolder) return;
+
+        const shouldSelect = Boolean(isSelected);
+        const infoLabel = infoFolder.querySelector(':scope > label');
+        const infoCheckbox = document.getElementById('download-information-checkbox');
+
+        if (infoLabel) infoLabel.classList.toggle('year-folder-header--selected', shouldSelect);
+        if (infoCheckbox) infoCheckbox.checked = shouldSelect;
+
+        const alpineData = getDownloadPanelAlpineData();
+        if (alpineData) {
+            alpineData.selectInfo = shouldSelect;
+        }
+
+        syncSelectAllState();
+    }
+
+    function toggleAllSelection(isSelected) {
+        const shouldSelect = Boolean(isSelected);
+        const allFolder = document.getElementById('download-all-folder');
+        const allLabel = allFolder?.querySelector(':scope > label');
+        const allCheckbox = document.getElementById('download-all-checkbox');
+
+        if (allLabel) allLabel.classList.toggle('year-folder-header--selected', shouldSelect);
+        if (allCheckbox) allCheckbox.checked = shouldSelect;
+
+        toggleInformationSelection(shouldSelect);
+        toggleScholarlyDocumentsSelection(shouldSelect);
+    }
+
+    window.toggleFileSelection = toggleFileSelection;
+    window.toggleFileTypeSelection = toggleFileTypeSelection;
+    window.toggleScholarlyDocumentsSelection = toggleScholarlyDocumentsSelection;
+    window.toggleInformationSelection = toggleInformationSelection;
+    window.toggleAllSelection = toggleAllSelection;
 
     // function initializeButtonListeners(){
     //     const dropdownWrapper = document.querySelector('.scholar-action-dropdown-wrapper');

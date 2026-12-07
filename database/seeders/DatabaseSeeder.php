@@ -45,6 +45,7 @@ class DatabaseSeeder extends Seeder
             ScholarSeeder::class,
             FileTypeSeeder::class,
             DocumentSeeder::class,
+            DummyScholarSeeder::class,
         ]);
     }
 }

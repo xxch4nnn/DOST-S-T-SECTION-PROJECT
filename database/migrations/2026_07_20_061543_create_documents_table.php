@@ -21,7 +21,8 @@ return new class extends Migration
             $table->string('documentable_id', 45)->nullable(false);
 
             $table->string('status', 50)->default('active');
-            $table->date('date_issued')->nullable(false);
+            $table->date('date_issued')->nullable();
+            $table->date('date_received')->nullable();
             $table->json('metadata')->nullable();
             $table->timestamps();
             $table->softDeletes();

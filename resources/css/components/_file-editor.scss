@@ -242,6 +242,10 @@
             cursor: grabbing;
             z-index: 9999;
             transition: none !important; /* Critical: prevent CSS transition from fighting mouse movement */
+
+            .btn-remove-page {
+                display: none;
+            }
         }
 
         .preview-media-container {

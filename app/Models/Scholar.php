@@ -230,7 +230,7 @@ class Scholar extends Model
         $identifier = $this->spas_no ?: "scholar_{$this->id}";
         $safeName = Str::slug(trim("{$this->last_name}_{$this->first_name}_{$identifier}"), '_');
 
-        return ($safeName !== '' ? $safeName : 'temporary_info_sheet') . '_info_sheet.pdf';
+        return ($safeName !== '' ? $safeName : "scholar") . '_temporary_info_sheet.pdf';
     }
 
     // Function to delete the scholar
@@ -334,7 +334,7 @@ class Scholar extends Model
                     ROW_NUMBER() OVER(PARTITION BY document_uuid ORDER BY version_number DESC) as rn
                 FROM document_versions
             )
-            SELECT 
+            SELECT
                 rv.file_name,
                 ft.name as file_type_name,
                 d.status,
@@ -345,7 +345,8 @@ class Scholar extends Model
 
                 -- Columns for the internal query
                 rv.file_path,
-                rv.mime_type
+                rv.mime_type,
+                d.uuid as document_uuid
             FROM documents AS d
             INNER JOIN RankedVersions AS rv ON d.uuid = rv.document_uuid AND rv.rn = 1
             INNER JOIN file_types AS ft 
@@ -462,10 +463,67 @@ class Scholar extends Model
         ]);
     }
 
-    public function downloadScholar(){
+    public function downloadAllScholarDocuments(): string
+    {
         $groupedDocuments = $this->getScholarGroupedDocumentsForDownloading();
-        
-        // Prepares the ZIP File name & path
+
+        return $this->buildScholarZip($groupedDocuments, includeInformation: true);
+    }
+
+    /**
+     * Build a ZIP archive containing only the selected file types / document UUIDs
+     * (and optionally the scholar's profile + Info Sheet).
+     *
+     * @param  array<int, string>  $fileTypes
+     * @param  array<int, string>  $uuids
+     */
+    public function downloadSelectedScholarDocuments(
+        array $fileTypes,
+        array $uuids,
+        bool $includeInformation = false
+    ): ?string {
+        $groupedDocuments = $this->getScholarGroupedDocumentsForDownloading();
+
+        $selectedFileTypes = array_values(array_unique(array_filter(array_map('strval', $fileTypes))));
+        $selectedUuids = array_values(array_unique(array_filter(array_map('strval', $uuids))));
+
+        if (empty($groupedDocuments) && ! $includeInformation) {
+            throw new \RuntimeException('No documents found for this scholar.');
+        }
+
+        // Filter grouped documents to include only the selected file types
+        $filteredGroups = array_intersect_key($groupedDocuments, array_flip($selectedFileTypes));
+
+        // Re-filter each file type group to include only the selected document UUIDs
+        $filteredGroups = collect($filteredGroups)
+            ->map(function (array $files) use ($selectedUuids): array {
+                return array_values(array_filter(
+                    $files,
+                    fn (array $file): bool => in_array($file['document_uuid'] ?? null, $selectedUuids, true)
+                ));
+            })
+            ->filter(fn (array $files): bool => ! empty($files))
+            ->toArray();
+
+        // Ensure checking "Information Sheet" includes an uploaded Information Sheet if one exists
+        if ($includeInformation && isset($groupedDocuments['Information Sheet']) && ! isset($filteredGroups['Information Sheet'])) {
+            $filteredGroups['Information Sheet'] = $groupedDocuments['Information Sheet'];
+        }
+
+        if (empty($filteredGroups) && ! $includeInformation) {
+            throw new \RuntimeException('No matching documents were found for the selected files.');
+        }
+
+        return $this->buildScholarZip($filteredGroups, includeInformation: $includeInformation);
+    }
+
+    /**
+     * Assemble a downloadable ZIP archive for a scholar from grouped document rows.
+     *
+     * @param  array<string, array<int, array<string, mixed>>>  $groupedDocuments
+     */
+    private function buildScholarZip(array $groupedDocuments, bool $includeInformation = true): string
+    {
         $zip = new ZipArchive();
         $starting_name = $this->last_name . '_' . $this->first_name;
         $zipFileName = $starting_name . '.zip';
@@ -477,26 +535,20 @@ class Scholar extends Model
 
         // Creates the temporary path for the zip file
         $zipPath = Storage::disk('local')->path('temp/' . $zipFileName);
-        
-        $scholarJSON = $this->getScholarProfileAsJSON();
-        $scholarTXT = $this->getScholarProfileAsTXT();
-
-        $result = ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === TRUE);
-        if (!$result) {
-            throw new \Exception("Failed to open ZIP archive. Error code: " . $result);
+        $openResult = $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        if ($openResult !== true) {
+            throw new \RuntimeException('Failed to open ZIP archive. Error code: ' . $openResult);
         }
-        
-        // Insert the Text-related information
-        $zip->addFromString($starting_name . '.json', $scholarJSON);    
-        $zip->addFromString($starting_name . '.txt', $scholarTXT);
 
-        // Add a temporary PDF Info Sheet if the scholar has no uploaded Information Sheet
-        $this->appendTemporaryInfoSheetToZip($zip);
-        
-        // Iterate over every file type to generate files.
-        foreach ($groupedDocuments as $key => $value) {
-            foreach ($value as $file) {
-                if (Storage::disk('local')->exists($file['file_path'])){
+        if ($includeInformation) {
+            $zip->addFromString($starting_name . '.json', $this->getScholarProfileAsJSON());
+            $zip->addFromString($starting_name . '.txt', $this->getScholarProfileAsTXT());
+            $this->appendTemporaryInfoSheetToZip($zip);
+        }
+
+        foreach ($groupedDocuments as $files) {
+            foreach ($files as $file) {
+                if (Storage::disk('local')->exists($file['file_path'])) {
                     $absolute_path = Storage::disk('local')->path($file['file_path']);
                     $fileType = Str::replace(' ', '_', $file['file_type_name']);
                     $fileName = Str::replace(' ', '_', $file['file_name']);
@@ -507,9 +559,15 @@ class Scholar extends Model
 
         $zip->close();
 
-        // dd($this, $groupedDocuments, $scholarJSON, $scholarTXT, $zip, "Scholar was downloaded");
-
         return $zipPath;
+    }
+    
+    public static function downloadAllScholarsDocuments(array $scholarIds, str $groupBy){
+
+    }
+
+    public static function downloadSelectedScholarsDocuments(array $scholarIds, $groupBy){
+    
     }
 
     public static function downloadScholars(array $scholarIds){

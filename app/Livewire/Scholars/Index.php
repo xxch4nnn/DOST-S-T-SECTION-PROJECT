@@ -65,7 +65,7 @@ class Index extends Component
     }
 
     // Runs the openDrawer() method of the scholar-drawer blade file
-    public function openScholar($scholarId): void
+    public function openScholar(int $scholarId): void
     {
         $scholarId = (int) $scholarId;
         $this->dispatch('open-scholar-drawer', scholarId: $scholarId);

@@ -29,7 +29,9 @@ class Add extends Component
 
     public ?TemporaryUploadedFile $compiledPdf = null;
 
-    public ?string $date_issued;
+    public ?string $date_issued = null;
+
+    public ?string $date_received = null;
 
     public array|null $metadata = [];
 
@@ -39,6 +41,7 @@ class Add extends Component
     public function mount(Scholar $scholar): void   
     {
         $this->date_issued = null;
+        $this->date_received = null;
         $this->metadata = null;
         $this->compiledPdf = null;
         $this->file_type_id = -1;
@@ -117,6 +120,7 @@ class Add extends Component
         
         $fileSizeBytes = Storage::disk('local')->size($relativePath) ?: $this->compiledPdf->getSize();
         $dateIssued = $this->metadata['date_issued'] ?? $this->date_issued;
+        $dateReceived = $this->metadata['date_received'] ?? $this->date_received;
 
         $saved = Document::createWithInitialVersion(
             [
@@ -124,6 +128,7 @@ class Add extends Component
                 'documentable_type' => Scholar::class,
                 'documentable_id' => $this->scholar->id,
                 'date_issued' => $dateIssued,
+                'date_received' => $dateReceived,
                 'status' => 'active',
                 'metadata' => $this->metadata,
             ],
@@ -149,7 +154,7 @@ class Add extends Component
 
         session()->flash('success', 'Document updated and saved successfully!');
 
-        return redirect($this->return_url ?? route('scholars.show', $this->scholar->id));
+        return redirect($this->return_url . '?open_scholar=' . $this->scholar->id ?? route('scholars.show', $this->scholar->id));
     }
 
     // Runs every time a component is updated
