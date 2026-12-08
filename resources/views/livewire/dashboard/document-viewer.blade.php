@@ -4,8 +4,7 @@ use Livewire\Attributes\On;
 use Livewire\Volt\Component;
 use App\Models\Document;
 
-new class extends Component
-{
+new class extends Component {
     public bool $isOpen = false;
     public ?string $fileType = 'pdf'; // 'pdf', 'image', or null
     public string $title = 'Amendatory Agreement';
@@ -49,7 +48,7 @@ new class extends Component
                 $fileType = 'pdf';
             }
         }
-        
+
         $this->fileType = strtolower($fileType);
         $this->isOpen = true;
         $this->zoom = 100;
@@ -70,7 +69,7 @@ new class extends Component
         $doc = \App\Models\Document::with('currentVersion')
             ->where('uuid', $this->documentId)
             ->first();
-    
+
         $filePath = $doc?->file_path;
 
         if ($filePath && \Illuminate\Support\Facades\Storage::disk('local')->exists($filePath)) {
@@ -90,6 +89,7 @@ new class extends Component
     public function closeViewer(): void
     {
         $this->isOpen = false;
+        $this->dispatch('document-viewer-closed');
     }
 
     public function setPage(int $page): void
@@ -165,8 +165,8 @@ new class extends Component
         $currentUrl = request()->header('referer') ?? '/scholars';
         $returnUrl = parse_url($currentUrl, PHP_URL_PATH) ?? '/scholars';
         $this->redirect(route('scholars.files.edit', [
-            'scholar'    => $this->scholarId,
-            'document'       => $this->documentId,
+            'scholar' => $this->scholarId,
+            'document' => $this->documentId,
             'return_url' => $returnUrl,
         ]));
     }
@@ -193,32 +193,35 @@ new class extends Component
                 <i class="ph ph-x fs-2"></i>
             </button>
 
-        {{-- ========================================================= --}}
-        {{-- LEFT SIDEBAR: PAGE THUMBNAILS CONTAINER                   --}}
-        {{-- Rendered ONLY for Multi-Page PDFs (totalPages > 1)        --}}
-        {{-- Hidden for Single-Page PDFs & Images                      --}}
-        {{-- ========================================================= --}}
+            {{-- ========================================================= --}}
+            {{-- LEFT SIDEBAR: PAGE THUMBNAILS CONTAINER --}}
+            {{-- Rendered ONLY for Multi-Page PDFs (totalPages > 1) --}}
+            {{-- Hidden for Single-Page PDFs & Images --}}
+            {{-- ========================================================= --}}
             @if($fileType === 'pdf')
                 <div class="doc-viewer-sidebar" id="docViewerThumbContainer" wire:ignore>
                 </div>
             @endif
 
-        {{-- ========================================================= --}}
-        {{-- TOP CONTROL TOOLBAR                                       --}}
-        {{-- ========================================================= --}}
+            {{-- ========================================================= --}}
+            {{-- TOP CONTROL TOOLBAR --}}
+            {{-- ========================================================= --}}
             <div class="doc-viewer-toolbar {{ $fileType === 'image' ? 'doc-viewer-toolbar--collapsed-sidebar' : '' }}">
                 @if($fileType === 'pdf')
-                    <span id="docViewerPageDisplay" class="small fw-semibold text-secondary me-2">Page {{ $currentPage }} / {{ $totalPages }}</span>
+                    <span id="docViewerPageDisplay" class="small fw-semibold text-secondary me-2">Page {{ $currentPage }} /
+                        {{ $totalPages }}</span>
                     <div class="doc-viewer-toolbar__divider me-1"></div>
                 @endif
 
                 {{-- Zoom Controls --}}
                 <div class="doc-viewer-toolbar__group me-1">
-                    <button wire:click="zoomOut" type="button" class="btn btn-link text-dark p-0 border-0 shadow-none me-1" title="Zoom Out (-20%)">
+                    <button wire:click="zoomOut" type="button" class="btn btn-link text-dark p-0 border-0 shadow-none me-1"
+                        title="Zoom Out (-20%)">
                         <i class="ph ph-minus fs-6"></i>
                     </button>
                     <span class="small fw-semibold me-1">{{ $zoom }}%</span>
-                    <button wire:click="zoomIn" type="button" class="btn btn-link text-dark p-0 border-0 shadow-none" title="Zoom In (+20%)">
+                    <button wire:click="zoomIn" type="button" class="btn btn-link text-dark p-0 border-0 shadow-none"
+                        title="Zoom In (+20%)">
                         <i class="ph ph-plus fs-6"></i>
                     </button>
                 </div>
@@ -226,35 +229,46 @@ new class extends Component
                 <div class="doc-viewer-toolbar__divider me-1"></div>
 
                 {{-- Action Tools: Print, Download, Upload, Delete --}}
-                <button wire:click="printDocument" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none" title="Print">
+                <button wire:click="printDocument" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none"
+                    title="Print">
                     <i class="ph ph-printer fs-5"></i>
                 </button>
-                <button wire:click="downloadDocument" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none" title="Download">
+                <button wire:click="downloadDocument" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none"
+                    title="Download">
                     <i class="ph ph-download-simple fs-5"></i>
                 </button>
-                <button wire:click="editFile" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none" title="Edit File">
+                <button wire:click="editFile" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none"
+                    title="Edit File">
                     <i class="ph ph-pencil-simple fs-5"></i>
                 </button>
-                <button wire:click="deleteDocument" wire:confirm="Are you sure you want to delete this document? This cannot be undone." type="button" class="btn btn-link text-danger p-1 border-0 shadow-none" title="Delete">
+                <button wire:click="deleteDocument"
+                    wire:confirm="Are you sure you want to delete this document? This cannot be undone." type="button"
+                    class="btn btn-link text-danger p-1 border-0 shadow-none" title="Delete">
                     <i class="ph ph-trash fs-5"></i>
                 </button>
 
                 @if($fileType === 'pdf')
                     <div class="doc-viewer-toolbar__divider mx-1"></div>
-                    <button onclick="goToPrevPage()" id="prevPage" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none {{ $currentPage <= 1 ? 'disabled opacity-25' : '' }}" title="Previous Page">
+                    <button onclick="goToPrevPage()" id="prevPage" type="button"
+                        class="btn btn-link text-dark p-1 border-0 shadow-none {{ $currentPage <= 1 ? 'disabled opacity-25' : '' }}"
+                        title="Previous Page">
                         <i class="ph ph-caret-left fs-5"></i>
                     </button>
-                    <button onclick="goToNextPage()" id="nextPage" type="button" class="btn btn-link text-dark p-1 border-0 shadow-none {{ $currentPage >= $totalPages ? 'disabled opacity-25' : '' }}" title="Next Page">
+                    <button onclick="goToNextPage()" id="nextPage" type="button"
+                        class="btn btn-link text-dark p-1 border-0 shadow-none {{ $currentPage >= $totalPages ? 'disabled opacity-25' : '' }}"
+                        title="Next Page">
                         <i class="ph ph-caret-right fs-5"></i>
                     </button>
                 @endif
             </div>
 
             {{-- FLOATING OVERLAY CHEVRONS --}}
-            {{-- <button wire:click="{{ $fileType === 'image' ? 'prevImage' : 'prevPage' }}" type="button" class="doc-viewer-overlay-arrow doc-viewer-overlay-arrow--left" title="Previous">
+            {{-- <button wire:click="{{ $fileType === 'image' ? 'prevImage' : 'prevPage' }}" type="button"
+                class="doc-viewer-overlay-arrow doc-viewer-overlay-arrow--left" title="Previous">
                 <i class="ph ph-caret-left fs-2 text-white"></i>
             </button>
-            <button wire:click="{{ $fileType === 'image' ? 'nextImage' : 'nextPage' }}" type="button" class="doc-viewer-overlay-arrow doc-viewer-overlay-arrow--right" title="Next">
+            <button wire:click="{{ $fileType === 'image' ? 'nextImage' : 'nextPage' }}" type="button"
+                class="doc-viewer-overlay-arrow doc-viewer-overlay-arrow--right" title="Next">
                 <i class="ph ph-caret-right fs-2 text-white"></i>
             </button> --}}
 
@@ -264,10 +278,12 @@ new class extends Component
                     <div class="doc-viewer-image-container">
                         <div class="doc-viewer-image-paper shadow-lg" style="overflow: auto;">
                             @if($fileUrl)
-                                <img id="docViewerImage" src="{{ $fileUrl }}" alt="{{ $title }}" class="img-fluid" style="transform: scale({{ $zoom / 100 }}) rotate({{ $rotation }}deg); transform-origin: center center; transition: transform 0.2s ease;">
+                                <img id="docViewerImage" src="{{ $fileUrl }}" alt="{{ $title }}" class="img-fluid"
+                                    style="transform: scale({{ $zoom / 100 }}) rotate({{ $rotation }}deg); transform-origin: center center; transition: transform 0.2s ease;">
                             @else
                                 <div class="my-auto py-5 text-secondary text-center">
-                                    <div class="bg-light rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center" style="width: 4.5rem; height: 4.5rem;">
+                                    <div class="bg-light rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center"
+                                        style="width: 4.5rem; height: 4.5rem;">
                                         <i class="ph ph-image-square display-4 text-muted"></i>
                                     </div>
                                     <h5 class="fw-bold text-dark mb-1">{{ $title ?: 'Scanned Image' }}</h5>
@@ -278,8 +294,11 @@ new class extends Component
 
                 @elseif($fileType === 'pdf' && $fileUrl)
                     <div class="doc-viewer-canvas h-100 w-100 text-center">
-                        <div id="docViewerPaperContainer" wire:ignore oncontextmenu="return false;" class="doc-viewer-paper shadow-lg bg-white rounded p-4 mx-auto" style="user-select: none; -webkit-user-select: none;">
-                            <div id="docViewerPaperContent" style="transform: scale({{ $zoom / 100 }}); transform-origin: top center; transition: transform 0.2s ease; width: 100%;">
+                        <div id="docViewerPaperContainer" wire:ignore oncontextmenu="return false;"
+                            class="doc-viewer-paper shadow-lg bg-white rounded p-4 mx-auto"
+                            style="user-select: none; -webkit-user-select: none;">
+                            <div id="docViewerPaperContent"
+                                style="transform: scale({{ $zoom / 100 }}); transform-origin: top center; transition: transform 0.2s ease; width: 100%;">
                                 <div id="docViewerLoading" class="py-5 text-muted">
                                     <div class="spinner-border text-primary mb-2" role="status"></div>
                                     <p>Loading document pages...</p>
@@ -298,15 +317,15 @@ new class extends Component
             </div>
         </div>
     @endif
-    
-<!-- Assets for the document viewer -->
-@assets
+
+    <!-- Assets for the document viewer -->
+    @assets
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-@endassets
+    @endassets
 
-<!-- Script to handle the scripting -->
-@script
+    <!-- Script to handle the scripting -->
+    @script
     <script>
         let pdfDocInstance = null;
         let currentRenderTaskId = 0;
@@ -350,7 +369,7 @@ new class extends Component
             });
         }
 
-        window.goToPrevPage = function() {
+        window.goToPrevPage = function () {
             const current = Number($wire.currentPage) || 1;
             if (current > 1) {
                 const prev = current - 1;
@@ -359,7 +378,7 @@ new class extends Component
             }
         };
 
-        window.goToNextPage = function() {
+        window.goToNextPage = function () {
             const current = Number($wire.currentPage) || 1;
             const total = Number($wire.totalPages) || 1;
             if (current < total) {
@@ -382,7 +401,7 @@ new class extends Component
          */
         async function renderPdfDocument(targetUrl) {
             const url = targetUrl || $wire.fileUrl;
-            if (!url){
+            if (!url) {
                 console.error('Document doesn\'t exist.');
                 return;
             }
@@ -426,7 +445,7 @@ new class extends Component
 
                     pdfDocInstance = pdf;
                     console.log('Gotten PDF document instance');
-                    
+
                     const totalPages = pdfDocInstance.numPages;
                     $wire.set('totalPages', totalPages);
 
@@ -565,7 +584,7 @@ new class extends Component
             for (let i = 1; i <= pdfDocInstance.numPages; i++) {
                 const page = await pdfDocInstance.getPage(i);
                 const viewport = page.getViewport({ scale: 0.25 });
-                
+
                 const card = document.createElement('div');
                 card.className = 'doc-viewer-thumb ' + (i === $wire.currentPage ? 'doc-viewer-thumb--active' : '');
                 card.setAttribute('role', 'button');
@@ -610,7 +629,7 @@ new class extends Component
                 } else {
                     prevPageButton.classList.remove('disabled', 'opacity-25');
                 }
-                
+
                 if (pageNum >= $wire.totalPages) {
                     nextPageButton.classList.add('disabled', 'opacity-25');
                 } else {
@@ -698,5 +717,5 @@ new class extends Component
             }
         });
     </script>
-@endscript
+    @endscript
 </div>

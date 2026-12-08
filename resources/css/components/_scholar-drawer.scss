@@ -34,16 +34,21 @@
         right: 0;
     }
 
-    > * {
+    >* {
         pointer-events: auto;
     }
 
-    button, .btn, a, i {
+    button,
+    .btn,
+    a,
+    i {
         text-decoration: none !important;
         box-shadow: none !important;
         border-bottom: none !important;
-        
-        &:hover, &:focus, &:active {
+
+        &:hover,
+        &:focus,
+        &:active {
             text-decoration: none !important;
             box-shadow: none !important;
             border-bottom: none !important;
@@ -95,6 +100,7 @@
 
 .scholar-drawer__white-card {
     flex: 1;
+    min-height: 0;
     background: var(--color-white);
     border-radius: 20px 0 0 20px;
     padding: 2rem 2.25rem;
@@ -275,8 +281,16 @@
         margin: 0 auto 2px;
     }
 
-    .doc-mini-title { font-weight: 700; color: #000000; font-size: 0.4rem; }
-    .doc-mini-sub { color: var(--gray-600); font-size: 0.35rem; }
+    .doc-mini-title {
+        font-weight: 700;
+        color: #000000;
+        font-size: 0.4rem;
+    }
+
+    .doc-mini-sub {
+        color: var(--gray-600);
+        font-size: 0.35rem;
+    }
 }
 
 .doc-mini-body {
@@ -289,7 +303,9 @@
         background: var(--gray-300);
         border-radius: 2px;
 
-        &.short { width: 60%; }
+        &.short {
+            width: 60%;
+        }
     }
 
     .doc-mini-table {
@@ -305,7 +321,9 @@
 .scholar-drawer__download_scholars {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    flex: 0 0 auto;
+    min-height: 100%;
+    padding-bottom: 0.2rem;
 }
 
 .download-panel__top {
@@ -466,7 +484,70 @@
     grid-template-columns: repeat(2, 1fr);
     gap: 0.85rem;
     margin-top: auto;
-    padding-bottom: 0.5rem;
+    padding-bottom: .2rem;
+}
+
+.progressBar {
+    margin-top: 0.75rem;
+    font-family: var(--font-family-sans);
+
+    &[hidden] {
+        display: none !important;
+    }
+
+    &__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 0.4rem;
+    }
+
+    &__label {
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: var(--gray-800);
+        line-height: 1.3;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__percent {
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: var(--gray-600);
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+    }
+
+    &__track {
+        width: 100%;
+        height: 10px;
+        background-color: var(--gray-200);
+        border-radius: 9999px;
+        overflow: hidden;
+    }
+
+    &__fill {
+        width: 0%;
+        height: 100%;
+        background-color: #167a3c;
+        border-radius: 9999px;
+        transition: width 0.25s ease, background-color 0.2s ease;
+    }
+
+    &--error {
+
+        .progressBar__label,
+        .progressBar__percent {
+            color: var(--status-not-cleared);
+        }
+
+        .progressBar__fill {
+            background-color: var(--status-not-cleared);
+        }
+    }
 }
 
 .btn-download-placeholder {

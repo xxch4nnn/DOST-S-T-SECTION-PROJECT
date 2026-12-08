@@ -1,12 +1,13 @@
 <?php
 
-use App\Models\Document;
 use App\Models\Scholar;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\On;
 use Livewire\Volt\Component;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Livewire\Attributes\Renderless;
+use App\Models\AuditLog;
+use App\Models\Document;
+use Illuminate\Support\Str;
 
 new class extends Component {
     public bool $isOpen = false;
@@ -16,7 +17,6 @@ new class extends Component {
     public string $activeFolderTab = 'Amendatory Agreement';
     public array $expandedFolders = [];
 
-    public bool $showActionMenu = false;
     public bool $showStatusModal = false;
 
     /**
@@ -63,19 +63,14 @@ new class extends Component {
     public function closeDrawer(): void
     {
         $this->isOpen = false;
-        $this->showActionMenu = false;
         $this->showStatusModal = false;
+        // Revert the link back to view scholars page (reset the link)
         $this->dispatch('close-document-viewer');
-    }
-
-    public function toggleActionMenu(): void
-    {
-        $this->showActionMenu = !$this->showActionMenu;
+        $this->dispatch('close-scholar-drawer');
     }
 
     public function openStatusModal(): void
     {
-        $this->showActionMenu = false;
         $this->showStatusModal = true;
     }
 
@@ -120,6 +115,11 @@ new class extends Component {
             return;
         }
 
+        $this->dispatch('highlight-selected-card', [
+            'folderName' => $folderName,
+            'index' => $index
+        ]);
+
         $uploadedAt = strtotime($document['uploaded_at'] ?? 'now');
         $secureStreamUrl = route('documents.view', ['document' => $document['uuid']]) . '?v=' . $uploadedAt;
 
@@ -133,6 +133,16 @@ new class extends Component {
             documentIndex: (int) $index,
             scholarId: (int) ($this->scholarId ?? -1),
             documentId: (string) ($document['uuid'] ?? ''),
+        );
+
+        $this->writeAudit(
+            'viewed',
+            [
+                'folder_name' => [$folderName],
+                'index' => [$index]
+            ],
+            $folderName === "Information Sheet" ? true : false,
+            false
         );
     }
 
@@ -176,6 +186,7 @@ new class extends Component {
                     file_size_bytes as file_size,
                     uploaded_by,
                     created_at as uploaded_at,
+                    version_number as document_version,
                     ROW_NUMBER() OVER(PARTITION BY document_uuid ORDER BY version_number DESC) as rn
                 FROM document_versions
             )
@@ -188,7 +199,8 @@ new class extends Component {
                 rv.uploaded_at,
                 u.name,
                 rv.file_size,
-                d.metadata
+                d.metadata,
+                rv.document_version
             FROM documents AS d
             INNER JOIN RankedVersions AS rv ON d.uuid = rv.document_uuid AND rv.rn = 1
             INNER JOIN file_types AS ft 
@@ -278,12 +290,6 @@ new class extends Component {
     {
         return Scholar::find($this->scholarId)
             ->hasInfoSheet();
-    }
-
-
-    public function printScholar(bool $all = false, bool $info = false, array $fileCombination = [])
-    {
-        dd($all, $info, $fileCombination);
     }
 
     public function deleteScholar()
@@ -407,9 +413,98 @@ new class extends Component {
         return array_values(array_unique($urls));
     }
 
+    #[Renderless]
+    public function writeAudit(
+        string $action,
+        array $fileIndices = [],
+        bool $includeInformation = false,
+        bool $selectAll = false
+    ) {
+        $files = $this->formatFilesForAudit($fileIndices, $includeInformation, $selectAll);
+
+        AuditLog::recordDocumentAccess(Str::lower($action), Scholar::find($this->scholarId), $files);
+    }
+
+    #[Renderless]
+    public function formatFilesForAudit(array $fileIndices, bool $includeInformation = false, bool $selectAll = false): array
+    {
+        $data = $this->cachedScholarData ?? $this->loadScholar();
+        $fileGroups = $data['file_groups'] ?? [];
+        $files = [];
+
+        /**
+         * Format of Files:
+         * 
+         * $files = [
+         *      [
+         *          'document_uuid': 982374158273642, (Not real uuid)
+         *          'document_version': 1,
+         *          'original_file_name': Example.pdf,
+         *          'file_path': something ..\Example.pdf
+         *      ],
+         *      [
+         *          The same parameters for the remaining files...
+         *      ]
+         * ] 
+         */
+
+        if (($selectAll || $includeInformation) && $this->scholarId && Scholar::find($this->scholarId)->hasInfoSheet()) {
+            $info_sheet = $fileGroups['Information Sheet'][0] ?? [];
+
+
+            if (!$info_sheet || empty($info_sheet)) {
+                $info_sheet = Document::where([
+                    'documentable_type' => Scholar::class,
+                    'documentable_id' => $this->scholarId,
+                ])
+                    ->first()
+                    ->currentVersion();
+
+                $files[] = [
+                    'document_uuid' => $info_sheet->uuid,
+                    'document_version' => $info_sheet->version->document_version,
+                    'original_file_name' => $info_sheet->version->original_file_name,
+                    'file_path' => $info_sheet->version->file_path,
+                ];
+            } else {
+                $files[] = [
+                    'document_uuid' => $info_sheet['uuid'],
+                    'document_version' => $info_sheet['document_version'],
+                    'original_file_name' => $info_sheet['file_name'],
+                    'file_path' => $info_sheet['file_path'],
+                ];
+            }
+        }
+
+        $folderNames = $fileIndices['folder_name'] ?? [];
+        $indices = $fileIndices['index'] ?? [];
+
+        foreach ($folderNames as $i => $folderName) {
+            if (!array_key_exists($i, $indices)) {
+                continue;
+            }
+
+            $index = (int) $indices[$i];
+            $document = $fileGroups[$folderName][$index] ?? null;
+
+            if (!$document || empty($document['uuid'])) {
+                continue;
+            }
+
+            $files[] = [
+                'document_uuid' => $document['uuid'],
+                'document_version' => $document['document_version'],
+                'original_file_name' => $document['file_name'],
+                'file_path' => $document['file_path'],
+            ];
+        }
+
+        return $files;
+    }
+
 }; ?>
 
-<div>
+<div x-data="{ statusModal: false }">
     {{-- Slide-over Backdrop Overlay --}}
     @if($isOpen)
         <div wire:click="closeDrawer" class="scholar-drawer-backdrop"></div>
@@ -454,12 +549,12 @@ new class extends Component {
                                     {{ $scholarData['status'] }}
                                 </span>
                                 <div class="scholar-action-dropdown-wrapper">
-                                    <button x-modal="actionMenu" type="button"
+                                    <button x-modal="actionMenu" @click="actionMenu = !actionMenu" type="button"
                                         class="btn btn-link text-muted p-0 border-0 shadow-none text-decoration-none">
                                         <i class="ph ph-dots-three-vertical fs-5"></i>
                                     </button>
-                                    <div class="scholar-action-dropdown" x-show="showActionMenu" x-cloak>
-                                        <button wire:click="openStatusModal" type="button" class="dropdown-item-btn">
+                                    <div class="scholar-action-dropdown" x-show="actionMenu" x-cloak>
+                                        <button @click="statusModal = true" type="button" class="dropdown-item-btn">
                                             <i class="ph ph-arrows-counter-clockwise fs-6 text-primary"></i>
                                             <span>Update Status</span>
                                         </button>
@@ -559,7 +654,7 @@ new class extends Component {
                             <div class="folder-tab-actions">
                                 <a href="{{ route('scholars.files.add', ['scholar' => $scholarId]) }}" wire:navigate
                                     class="btn-folder-action btn-folder-action--primary shadow-sm">
-                                    Add New Document
+                                    Upload Document
                                 </a>
                                 <button type="button" class="btn-folder-action btn-folder-action--secondary shadow-sm">
                                     Sort
@@ -567,21 +662,30 @@ new class extends Component {
                             </div>
                         </div>
 
-                        @foreach ($file_groups as $folderName => $items)
-                            @php 
-                                $isFolderExpanded = in_array($folderName, $expandedFolders, true); 
-                            @endphp
+                        @if(empty($file_groups))
+                            <div class="text-center text-muted py-4 px-3 border rounded-4 bg-light bg-opacity-50"
+                                style="border-style: dashed !important;">
+                                <i class="ph ph-folder-open display-6 mb-2 text-secondary"></i>
+                                <p class="mb-1 fs-6 fw-semibold text-dark">No documents uploaded for this scholar yet.</p>
+                                <p class="mb-3 small text-muted">Upload their first scholar document to get started.</p>
+                                {{-- <a href="{{ route('scholars.files.add', ['scholar' => $scholarId]) }}" wire:navigate
+                                    class="btn-folder-action btn-folder-action--primary shadow-sm d-inline-flex align-items-center gap-2">
+                                    <i class="ph ph-plus-circle fs-6"></i>
+                                    <span>Add New Document</span>
+                                </a> --}}
+                            </div>
+                        @else
+                            @foreach ($file_groups as $folderName => $items)
+                                <div x-data="{ openFolder : true}"
+                                    :class="'folder-accordion mb-2 ' + (openFolder ? 'folder-accordion--open' : '')">
+                                    <button @click="openFolder = !openFolder" type="button" class="folder-tab-btn">
+                                        <span>{{ $folderName }}</span>
+                                    </button>
 
-                            <div class="folder-accordion mb-2 {{ $isFolderExpanded ? 'folder-accordion--open' : '' }}">
-                                <button wire:click="toggleFolder('{{ $folderName }}')" type="button" class="folder-tab-btn">
-                                    <span>{{ $folderName }}</span>
-                                </button>
-
-                                @if($isFolderExpanded)
-                                    <div class="folder-accordion__content">
+                                    <div x-show='openFolder' x-cloak class="folder-accordion__content">
                                         <div class="d-flex gap-3 overflow-auto pb-2">
                                             @foreach ($items as $index => $file)
-                                                <div wire:click="openDocument('{{ $folderName }}', {{ $index }})" id="{{ $folderName }}"
+                                                <div wire:click="openDocument('{{ $folderName }}', {{ $index }})" id="{{ $folderName . '_' . $index }}"
                                                     class="doc-thumbnail-card" role="button">
                                                     <div class="doc-thumbnail-card__preview">
                                                         <div class="doc-mini-paper">
@@ -601,9 +705,9 @@ new class extends Component {
                                             @endforeach
                                         </div>
                                     </div>
-                                @endif
-                            </div>
-                        @endforeach
+                                </div>
+                            @endforeach
+                        @endif
                     </div>
                 </div>
 
@@ -737,7 +841,7 @@ new class extends Component {
                     <hr class="my-4 text-secondary opacity-25">
 
                     {{-- Action Buttons (Client-side PDF compilation for Download / Print) --}}
-                    <div class="download-panel__actions">
+                    <div class="download-panel__actions mt-2 mb-4">
                         <button type="button" id="drawerDownloadCompiledBtn"
                             class="btn-download-placeholder btn-download-placeholder--primary">
                             <i class="ph ph-download-simple fs-5"></i>
@@ -749,36 +853,45 @@ new class extends Component {
                             <span>Print</span>
                         </button>
                     </div>
-                    <br>
+
+                    <div class="progressBar mt-2 mb-4" id="printProgressContainer" hidden role="region" aria-live="polite">
+                        <div class="progressBar__header">
+                            <span class="progressBar__label" id="printProgressLabel">Extracting selected cards...</span>
+                            <span class="progressBar__percent" id="printProgressPercent">0%</span>
+                        </div>
+                        <div class="progressBar__track" id="printProgressTrack" role="progressbar" aria-valuemin="0"
+                            aria-valuemax="100" aria-valuenow="0">
+                            <div class="progressBar__fill" id="printProgressFill" style="width: 0%;"></div>
+                        </div>
+                    </div>
+
                 </div>
             </div>
         @endif
     </div>
 
     {{-- Update Status Modal --}}
-    @if($showStatusModal)
-        <div class="status-modal-backdrop" wire:click="closeStatusModal">
-            <div class="status-modal-card" wire:click.stop>
-                <div class="status-modal__header">
-                    <h5 class="fw-bold">Update File Status</h5>
-                    <button wire:click="closeStatusModal" type="button"
-                        class="btn btn-link text-muted p-1 border-0 shadow-none">
-                        <i class="ph ph-x fs-5"></i>
-                    </button>
-                </div>
-                <div class="status-modal__actions">
-                    <button wire:click="updateStatus('Not Cleared')" type="button"
-                        class="btn-status-option btn-status-option--not-cleared">
-                        Not Cleared
-                    </button>
-                    <button wire:click="updateStatus('Clear')" type="button"
-                        class="btn-status-option btn-status-option--clear">
-                        Cleared
-                    </button>
-                </div>
+    <div class="status-modal-backdrop" x-show='statusModal' x-cloak>
+        <div class="status-modal-card" @click.outside="statusModal = false; actionModal = true;">
+            <div class="status-modal__header">
+                <h5 class="fw-bold">Update File Status</h5>
+                <button x-modal='statusModal' @click="statusModal = false; actionModal = true;" type="button"
+                    class="btn btn-link text-muted p-1 border-0 shadow-none">
+                    <i class="ph ph-x fs-5"></i>
+                </button>
+            </div>
+            <div class="status-modal__actions">
+                <button wire:click="updateStatus('Not Cleared')" type="button"
+                    class="btn-status-option btn-status-option--not-cleared">
+                    Not Cleared
+                </button>
+                <button wire:click="updateStatus('Clear')" type="button"
+                    class="btn-status-option btn-status-option--clear">
+                    Cleared
+                </button>
             </div>
         </div>
-    @endif
+    </div>
 </div>
 
 @assets
@@ -881,7 +994,91 @@ new class extends Component {
         }
     }
 
-    async function mergeFiles(urls) {
+    let printProgressHideTimer = null;
+
+    function updatePrintProgress(percent, label) {
+        const container = document.getElementById('printProgressContainer');
+        const labelEl = document.getElementById('printProgressLabel');
+        const percentEl = document.getElementById('printProgressPercent');
+        const trackEl = document.getElementById('printProgressTrack');
+        const fillEl = document.getElementById('printProgressFill');
+
+        if (!container || !fillEl) return;
+
+        const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
+        const roundedPercent = Math.round(safePercent);
+
+        if (labelEl && typeof label === 'string') {
+            labelEl.textContent = label;
+        }
+        if (percentEl) {
+            percentEl.textContent = `${roundedPercent}%`;
+        }
+        if (trackEl) {
+            trackEl.setAttribute('aria-valuenow', String(roundedPercent));
+        }
+        fillEl.style.width = `${safePercent.toFixed(2)}%`;
+    }
+
+    function showPrintProgress(initialPercent = 0, initialLabel = 'Extracting selected cards...') {
+        if (printProgressHideTimer) {
+            clearTimeout(printProgressHideTimer);
+            printProgressHideTimer = null;
+        }
+
+        const container = document.getElementById('printProgressContainer');
+        if (!container) return;
+
+        container.classList.remove('progressBar--error');
+        container.hidden = false;
+        updatePrintProgress(initialPercent, initialLabel);
+        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function failPrintProgress(label = 'Error encountered.') {
+        if (printProgressHideTimer) {
+            clearTimeout(printProgressHideTimer);
+            printProgressHideTimer = null;
+        }
+
+        const container = document.getElementById('printProgressContainer');
+        const labelEl = document.getElementById('printProgressLabel');
+        if (!container) return;
+
+        container.hidden = false;
+        container.classList.add('progressBar--error');
+
+        if (labelEl && typeof label === 'string') {
+            labelEl.textContent = label;
+        }
+    }
+
+    function hidePrintProgress(delayMs = 0) {
+        if (printProgressHideTimer) {
+            clearTimeout(printProgressHideTimer);
+            printProgressHideTimer = null;
+        }
+
+        const resetAndHide = () => {
+            const container = document.getElementById('printProgressContainer');
+            if (!container) return;
+            container.hidden = true;
+            container.classList.remove('progressBar--error');
+            updatePrintProgress(0, 'Preparing...');
+        };
+
+        if (delayMs > 0) {
+            printProgressHideTimer = setTimeout(() => {
+                printProgressHideTimer = null;
+                resetAndHide();
+            }, delayMs);
+            return;
+        }
+
+        resetAndHide();
+    }
+
+    async function mergeFiles(urls, onProgress = null) {
         if (!Array.isArray(urls) || urls.length === 0) {
             console.warn('[mergeFiles] No URLs provided to print.');
             return null;
@@ -898,10 +1095,17 @@ new class extends Component {
         }
 
         let doc = null;
+        const MERGE_START_PERCENT = 20;
+        const MERGE_TOTAL_PERCENT = 80;
+        const perFilePercent = MERGE_TOTAL_PERCENT / urls.length;
+
         console.log(`[mergeFiles] Merging ${urls.length} file(s) for printing...`);
 
         for (let fileIdx = 0; fileIdx < urls.length; fileIdx++) {
             const url = urls[fileIdx];
+            const fileBasePercent = MERGE_START_PERCENT + (fileIdx * perFilePercent);
+
+            onProgress?.(fileBasePercent, `Merging file ${fileIdx + 1} of ${urls.length}...`);
             console.log(`[mergeFiles] (${fileIdx + 1}/${urls.length}) Fetching: ${url}`);
 
             const response = await fetch(url, { credentials: 'same-origin' });
@@ -919,7 +1123,9 @@ new class extends Component {
                 const imgBlob = new Blob([arrayBuffer], { type: contentType });
                 const imgObjectUrl = URL.createObjectURL(imgBlob);
                 try {
+                    onProgress?.(fileBasePercent, `Merging file ${fileIdx + 1} of ${urls.length} (Page 1/1)...`);
                     doc = await appendImagePageToPdf(doc, imgObjectUrl, jsPDF);
+                    onProgress?.(fileBasePercent + perFilePercent, `Merging file ${fileIdx + 1} of ${urls.length} (Page 1/1)...`);
                 } finally {
                     URL.revokeObjectURL(imgObjectUrl);
                 }
@@ -931,6 +1137,8 @@ new class extends Component {
             }
 
             const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const totalPages = Math.max(pdf.numPages, 1);
+            const perPagePercent = perFilePercent / totalPages;
             console.log(`[mergeFiles] (${fileIdx + 1}/${urls.length}) Rendering ${pdf.numPages} page(s)...`);
 
             for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
@@ -946,6 +1154,12 @@ new class extends Component {
                 const imgData = canvas.toDataURL('image/jpeg', 0.90);
 
                 doc = await appendImagePageToPdf(doc, imgData, jsPDF);
+
+                const currentPercent = fileBasePercent + (pageNum * perPagePercent);
+                onProgress?.(
+                    currentPercent,
+                    `Merging file ${fileIdx + 1} of ${urls.length} (Page ${pageNum}/${pdf.numPages})...`
+                );
                 console.log(`[mergeFiles]   -> Added page ${pageNum}/${pdf.numPages}`);
             }
         }
@@ -956,6 +1170,7 @@ new class extends Component {
 
         const mergedBlob = doc.output('blob');
         console.log(`[mergeFiles] Compiled singular PDF Blob (${mergedBlob.size} bytes).`);
+        onProgress?.(100, 'Ready to print');
 
         const blobUrl = URL.createObjectURL(mergedBlob);
         let printIframe = document.getElementById('scholarDrawerPrintIframe');
@@ -990,6 +1205,11 @@ new class extends Component {
             return;
         }
 
+        const isPrintAction = normalizedAction === DOWNLOAD_ACTION_ENUM.PRINT;
+        if (isPrintAction) {
+            showPrintProgress(0, 'Extracting selected cards...');
+        }
+
         const allFolderLabel = document.querySelector('#download-all-folder > label');
         const infoFolderLabel = document.querySelector('#download-information-folder > label');
 
@@ -1018,6 +1238,9 @@ new class extends Component {
         });
 
         if (!allSelected && !includeInformation && fileIndices.folder_name.length === 0) {
+            if (isPrintAction) {
+                hidePrintProgress();
+            }
             Swal.fire({
                 title: 'No Files Selected',
                 text: 'You cannot download or print an empty file silly! \n\n Please pick "Select All Documents", "Information Sheet", or at least one document first.',
@@ -1027,10 +1250,17 @@ new class extends Component {
             return;
         }
 
+        if (isPrintAction) {
+            updatePrintProgress(10, 'Getting download URLs...');
+        }
+
+        console.log(fileIndices);
+
         if (normalizedAction === DOWNLOAD_ACTION_ENUM.DOWNLOAD) {
             setCompiledActionButtonsBusy(true, normalizedAction);
             try {
                 await $wire.downloadScholar(fileIndices, includeInformation, allSelected);
+                $wire.writeAudit('downloaded', fileIndices, includeInformation, allSelected);
             } catch (error) {
                 console.error('[prepareUrl] ZIP download failed:', error);
                 Swal.fire({
@@ -1060,6 +1290,7 @@ new class extends Component {
                 });
 
             if (!urls || urls.length === 0) {
+                hidePrintProgress();
                 console.warn('[prepareUrl] Server returned 0 downloadable URLs.');
                 Swal.fire({
                     title: 'Nothing to Export',
@@ -1070,9 +1301,16 @@ new class extends Component {
                 return;
             }
 
-            await mergeFiles(urls);
+            updatePrintProgress(20, 'Merging files...');
+
+            await mergeFiles(urls, (progressPercent, statusText) => {
+                updatePrintProgress(progressPercent, statusText);
+            });
             console.log('[prepareUrl] Completed PRINT pipeline successfully.');
+            $wire.writeAudit('printed', fileIndices, allSelected, includeInformation);
+            hidePrintProgress(5000);
         } catch (error) {
+            failPrintProgress('Error encountered.');
             console.error('[prepareUrl] Pipeline failed:', error);
             Swal.fire({
                 title: 'Export Failed',
@@ -1322,30 +1560,6 @@ new class extends Component {
     window.toggleInformationSelection = toggleInformationSelection;
     window.toggleAllSelection = toggleAllSelection;
 
-    // function initializeButtonListeners(){
-    //     const dropdownWrapper = document.querySelector('.scholar-action-dropdown-wrapper');
-    //     const dropdownButton = document.querySelector('#scholarDropdownButton');
-
-    //     if (!dropdownWrapper || !dropdownButton){
-    //         console.error('Unable to find scholar action dropdown and dropdown wrapper.', dropdownWrapper, dropdownButton);
-    //     } else {
-    //         dropdownButton.addEventListener('click', (e) => {
-    //             e.stopPropagation();
-    //             dropdownWrapper.hidden = !dropdownWrapper.hidden
-    //         });
-    //     }
-
-    //     const deleteButton = document.querySelector('#deleteScholar');
-    //     if (!deleteButton){
-    //         console.error('Unable to find delete button for scholars.')
-    //     } else {
-    //         deleteButton.addEventListener('click', (e) => {
-    //             e.preventDefault();
-    //             handleDeleteScholar();
-    //         }); 
-    //     }
-    // }
-
     async function handleDeleteScholar() {
         // 1. Fetch file count asynchronously from your Livewire backend
         let numOfFiles = await $wire.getNumberOfFilesLinkedToScholar();
@@ -1412,5 +1626,33 @@ new class extends Component {
         });
     });
 
+    window.addEventListener('open-scholar-drawer', (event) => {
+        const scholarId = event.detail?.scholarId;
+        if (!scholarId) return;
+
+        const url = new URL(window.location.href);
+        url.searchParams.set('open_scholar', scholarId);
+        window.history.replaceState({}, '', url);
+    });
+
+    window.addEventListener('close-scholar-drawer', () => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('open_scholar');
+        window.history.replaceState({}, '', url);
+    });
+
+    window.addEventListener('highlight-selected-card', (event) => {
+        console.log(event);
+        const { folderName, index } = event.detail[0];
+
+        const docCard = document.getElementById(`${folderName}_${index}`);
+        if (!docCard) return;
+        docCard.classList.add('download-doc-card--selected');
+    });
+
+    window.addEventListener('document-viewer-closed', () => {
+        const highlightedDocs = document.querySelectorAll('.download-doc-card--selected');
+        highlightedDocs.forEach((doc) => doc.classList.remove('download-doc-card--selected'));
+    })
 </script>
 @endscript
