@@ -39,15 +39,16 @@
 // --- Left Vertical Thumbnail Sidebar (PDF Mode Only) ---
 .doc-viewer-sidebar {
     position: fixed;
-    top: 0;
+    top: 4.75rem;
     left: 1.5rem;
     width: 90px;
-    height: 100vh;
+    height: calc(100vh - 4.75rem);
     background: transparent;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding-top: 4.75rem;
+    padding-top: 0.25rem;
+    padding-bottom: 2rem;
     gap: 1.75rem;
     z-index: 1070;
     pointer-events: auto;
@@ -185,7 +186,7 @@
     left: 114px;
     width: calc(50vw - 114px);
     max-width: none;
-    height: calc(100vh - 5.75rem);
+    height: calc(100vh - 4.75rem);
     overflow: hidden !important;
     z-index: 1060;
     transition: left 0.25s ease, width 0.25s ease;
@@ -203,17 +204,17 @@
     overflow: hidden !important;
     display: flex;
     justify-content: center;
-    align-items: center;
-    padding-bottom: 1.5rem;
+    align-items: stretch;
+    padding-bottom: 1rem;
 }
 
 .doc-viewer-paper {
     width: 650px;
     max-width: 95%;
-    height: calc(100vh - 6.5rem);
-    max-height: 85vh;
+    height: 100%;
+    max-height: none;
     background: var(--color-white, #ffffff);
-    border-radius: 20px;
+    border-radius: 20px !important;
     padding: 1.5rem;
     border: 1px solid var(--gray-200, #e9ecef);
     box-shadow: 0 10px 30px rgb(0, 0, 0, 0.15);

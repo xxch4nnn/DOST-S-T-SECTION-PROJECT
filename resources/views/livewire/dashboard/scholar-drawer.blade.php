@@ -17,8 +17,6 @@ new class extends Component {
     public string $activeFolderTab = 'Amendatory Agreement';
     public array $expandedFolders = [];
 
-    public bool $showStatusModal = false;
-
     /**
      * Protected memory cache for the current request lifecycle.
      * Prevents duplicate DB queries without serializing sensitive data into wire:snapshot.
@@ -62,21 +60,9 @@ new class extends Component {
 
     public function closeDrawer(): void
     {
-        $this->isOpen = false;
-        $this->showStatusModal = false;
-        // Revert the link back to view scholars page (reset the link)
         $this->dispatch('close-document-viewer');
+        $this->isOpen = false;
         $this->dispatch('close-scholar-drawer');
-    }
-
-    public function openStatusModal(): void
-    {
-        $this->showStatusModal = true;
-    }
-
-    public function closeStatusModal(): void
-    {
-        $this->showStatusModal = false;
     }
 
     public function updateStatus(string $newStatus): void
@@ -93,7 +79,6 @@ new class extends Component {
                 }
             }
         }
-        $this->showStatusModal = false;
     }
 
     public function toggleFolder(string $folderName): void
@@ -304,7 +289,7 @@ new class extends Component {
         }
     }
 
-    public function downloadScholar(array $fileIndices = [], bool $includeInformation = false, bool $selectAll = false)
+    public function downloadScholar(string $exportId, array $fileIndices = [], bool $includeInformation = false, bool $selectAll = false)
     {
         $scholar = Scholar::find($this->scholarId);
 
@@ -315,7 +300,7 @@ new class extends Component {
 
         try {
             if ($selectAll === true) {
-                $zipPath = $scholar->downloadAllScholarDocuments();
+                $zipPath = $scholar->downloadAllScholarDocuments($exportId);
             } else {
                 $data = $this->cachedScholarData ?? $this->loadScholar();
                 $fileGroups = $data['file_groups'] ?? [];
@@ -350,6 +335,7 @@ new class extends Component {
                 }
 
                 $zipPath = $scholar->downloadSelectedScholarDocuments(
+                    $exportId,
                     $fileTypes,
                     $uuids,
                     $includeInformation
@@ -361,6 +347,9 @@ new class extends Component {
             }
         } catch (\Throwable $e) {
             $this->dispatch('swal:error', message: $e->getMessage());
+            return [
+                'error' => $e->getMessage(),
+            ];
         }
 
         return null;
@@ -1258,8 +1247,30 @@ new class extends Component {
 
         if (normalizedAction === DOWNLOAD_ACTION_ENUM.DOWNLOAD) {
             setCompiledActionButtonsBusy(true, normalizedAction);
+            const exportId = crypto.randomUUID();
+            const userId = @json(auth()->id());
+            const channelName = `scholar-exports.${userId}.${exportId}`;
+            showPrintProgress(0, 'Compiling documents to download...');
+
+            await new Promise((resolve, reject) => {
+                window.Echo.private(channelName)
+                    .listen('.export.progress', (state) => {
+                        updatePrintProgress(state.percent, state.label);
+
+                        if (state.status === 'ready'){
+                            window.Echo.leave(channelName);
+                            setTimeout(() => hidePrintProgress(), 1200);
+                        }
+                    })
+                    .subscribed(resolve);
+            })
+
             try {
-                await $wire.downloadScholar(fileIndices, includeInformation, allSelected);
+                const result = await $wire.downloadScholar(exportId, fileIndices, includeInformation, allSelected);
+                
+                if (result?.error)
+                    throw new Error(result.error);
+                
                 $wire.writeAudit('downloaded', fileIndices, includeInformation, allSelected);
             } catch (error) {
                 console.error('[prepareUrl] ZIP download failed:', error);
@@ -1269,6 +1280,8 @@ new class extends Component {
                     icon: 'error',
                     confirmButtonText: 'Close',
                 });
+                setTimeout(() => hidePrintProgress(), 1200);
+                window.Echo.leave(channelName);
             } finally {
                 setCompiledActionButtonsBusy(false);
             }

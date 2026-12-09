@@ -14,7 +14,7 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    
+
     h3 {
         margin: 0;
         font-weight: 700;
@@ -53,7 +53,8 @@
         display: block;
     }
 
-    .form-control, .form-select {
+    .form-control,
+    .form-select {
         border-radius: 12px;
         border: 1px solid #dee2e6;
         padding: 0.75rem 1rem;
@@ -134,7 +135,7 @@
         border: 1px solid #e9ecef;
         border-radius: 12px;
         padding: 0.75rem 1.25rem;
-        box-shadow: 0 2px 8px rgb(0,0,0,0.02);
+        box-shadow: 0 2px 8px rgb(0, 0, 0, 0.02);
 
         .file-info {
             display: flex;
@@ -142,13 +143,13 @@
             gap: 0.75rem;
             min-width: 0;
             flex: 1;
-            
+
             i {
                 color: var(--dost-main-blue);
                 font-size: 1.25rem;
                 flex-shrink: 0;
             }
-            
+
             span.file-name {
                 font-size: 0.9rem;
                 font-weight: 500;
@@ -208,7 +209,8 @@
         flex-wrap: wrap;
         gap: 1rem;
         min-height: 100px;
-        padding: 1rem 0; /* space for absolute positioned remove buttons */
+        padding: 1rem 0;
+        /* space for absolute positioned remove buttons */
     }
 
     .preview-card-item {
@@ -224,7 +226,7 @@
 
         &:hover {
             transform: translateY(-2px);
-            box-shadow: 0 8px 16px rgb(0,0,0,0.12);
+            box-shadow: 0 8px 16px rgb(0, 0, 0, 0.12);
         }
 
         &:active {
@@ -232,16 +234,19 @@
         }
 
         &.sortable-ghost {
-            opacity: 0; /* Make the original slot empty while dragging for realism */
+            opacity: 0;
+            /* Make the original slot empty while dragging for realism */
         }
 
         &.sortable-fallback {
             opacity: 1 !important;
-            scale: 1.05; /* Solid scale up, independent of positional transform */
-            box-shadow: 0 20px 40px rgb(0,0,0,0.25) !important;
+            scale: 1.05;
+            /* Solid scale up, independent of positional transform */
+            box-shadow: 0 20px 40px rgb(0, 0, 0, 0.25) !important;
             cursor: grabbing;
             z-index: 9999;
-            transition: none !important; /* Critical: prevent CSS transition from fighting mouse movement */
+            transition: none !important;
+            /* Critical: prevent CSS transition from fighting mouse movement */
 
             .btn-remove-page {
                 display: none;
@@ -250,14 +255,16 @@
 
         .preview-media-container {
             width: 100%;
-            height: 180px; /* Taller to fit the whole page without the bottom meta bar */
+            height: 180px;
+            /* Taller to fit the whole page without the bottom meta bar */
             background-color: #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
             position: relative;
-            
-            canvas, img {
+
+            canvas,
+            img {
                 max-width: 100%;
                 max-height: 100%;
                 object-fit: contain;
@@ -294,7 +301,7 @@
                 box-shadow: 0 4px 8px rgb(239, 68, 68, 0.4);
                 transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
                 z-index: 10;
-                
+
                 &:hover {
                     transform: scale(1.15) rotate(90deg);
                     background-color: #dc2626;
@@ -326,7 +333,7 @@
     margin-top: 2rem;
     border-top: 1px solid #e9ecef;
     padding-top: 1.5rem;
-    
+
     .btn-cancel {
         padding: 0.75rem 1.5rem;
         border-radius: 12px;
@@ -372,5 +379,170 @@
         i {
             font-size: 1.1rem;
         }
+    }
+}
+
+// ===================================================================
+// Client-side Quick Preview Lightbox (Add/Edit Scholar File Pages)
+// ===================================================================
+.quick-preview-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1060;
+    font-family: var(--font-family-sans);
+
+    &[hidden] {
+        display: none !important;
+    }
+}
+
+.quick-preview-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgb(0, 0, 0, 0.58);
+    backdrop-filter: blur(4px);
+    z-index: 1061;
+}
+
+.quick-preview-close-btn {
+    position: fixed;
+    top: 1.25rem;
+    left: 1.75rem;
+    z-index: 1085;
+    color: #ffffff !important;
+    background: transparent;
+    border: none;
+    outline: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: transform 0.2s ease, color 0.2s ease;
+
+    &:hover {
+        color: #f1f5f9 !important;
+        transform: scale(1.15);
+    }
+}
+
+.quick-preview-toolbar {
+    position: fixed;
+    top: 1.25rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1080;
+    background: rgb(255, 255, 255, 0.96);
+    border: 1px solid var(--gray-300, #dee2e6);
+    border-radius: 24px;
+    padding: 0.38rem 1.2rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    box-shadow: 0 6px 24px rgb(0, 0, 0, 0.2);
+
+    button {
+        text-decoration: none !important;
+        box-shadow: none !important;
+        border: none;
+        background: transparent;
+
+        &:disabled {
+            opacity: 0.35;
+            pointer-events: none;
+        }
+    }
+}
+
+.quick-preview-toolbar__group {
+    display: flex;
+    align-items: center;
+}
+
+.quick-preview-toolbar__divider {
+    width: 1px;
+    height: 18px;
+    background: var(--gray-300, #dee2e6);
+}
+
+.quick-preview-chevron {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 1075;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgb(15, 23, 42, 0.55);
+    border: 1.5px solid rgb(255, 255, 255, 0.55);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+
+    &[hidden] {
+        display: none !important;
+    }
+
+    &:hover:not(:disabled) {
+        background: rgb(15, 23, 42, 0.85);
+        transform: translateY(-50%) scale(1.1);
+    }
+
+    &:disabled {
+        opacity: 0.3;
+        cursor: default;
+        pointer-events: none;
+    }
+
+    &--left {
+        left: 1.75rem;
+    }
+
+    &--right {
+        right: 1.75rem;
+    }
+}
+
+.quick-preview-stage {
+    position: fixed;
+    inset: 0;
+    z-index: 1065;
+    display: flex;
+    overflow: auto;
+    pointer-events: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+
+    &::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+}
+
+.quick-preview-paper {
+    margin: auto;
+    padding: 4.75rem 6rem 2.25rem;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    img {
+        display: block;
+        width: auto;
+        height: auto;
+        max-width: none;
+        max-height: none;
+        background: #ffffff;
+        border-radius: 12px;
+        box-shadow: 0 12px 36px rgb(0, 0, 0, 0.3);
+        user-select: none;
+        -webkit-user-drag: none;
+        transition: width 0.18s ease, height 0.18s ease;
     }
 }

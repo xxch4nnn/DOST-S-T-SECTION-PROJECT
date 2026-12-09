@@ -6,14 +6,14 @@ use App\Observers\ScholarObserver;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\File;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Laravel\Mcp\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use ZipArchive;
 use Barryvdh\DomPDF\Facade\Pdf;
+use App\Events\ScholarExportProgressUpdated;
+use Illuminate\Support\Facades\Auth;
 
 #[Fillable(['first_name', 'middle_name', 'last_name', 'generational_suffix', 'year_of_award', 'scholarship_id', 'scholarship_type_id', 'spas_no', 'sex', 'birthdate', 'contact_number', 'email_address', 'school_id', 'course_id', 'home_address', 'barangay_id', 'municipality_id', 'province_id', 'region_id', 'clearance_status_id', 'clearance_date', 'for_disposal', 'fts_search_data'])]
 #[ObservedBy(ScholarObserver::class)]
@@ -463,11 +463,12 @@ class Scholar extends Model
         ]);
     }
 
-    public function downloadAllScholarDocuments(): string
-    {
+    public function downloadAllScholarDocuments(
+        string $exportId
+    ): string {
         $groupedDocuments = $this->getScholarGroupedDocumentsForDownloading();
 
-        return $this->buildScholarZip($groupedDocuments, includeInformation: true);
+        return $this->buildScholarZip($exportId, $groupedDocuments, includeInformation: true);
     }
 
     /**
@@ -478,6 +479,7 @@ class Scholar extends Model
      * @param  array<int, string>  $uuids
      */
     public function downloadSelectedScholarDocuments(
+        string $exportId,
         array $fileTypes,
         array $uuids,
         bool $includeInformation = false
@@ -514,7 +516,7 @@ class Scholar extends Model
             throw new \RuntimeException('No matching documents were found for the selected files.');
         }
 
-        return $this->buildScholarZip($filteredGroups, includeInformation: $includeInformation);
+        return $this->buildScholarZip($exportId, $filteredGroups, includeInformation: $includeInformation);
     }
 
     /**
@@ -522,8 +524,26 @@ class Scholar extends Model
      *
      * @param  array<string, array<int, array<string, mixed>>>  $groupedDocuments
      */
-    private function buildScholarZip(array $groupedDocuments, bool $includeInformation = true): string
-    {
+    private function buildScholarZip(
+        string $exportId,
+        array $groupedDocuments, 
+        bool $includeInformation = true
+    ): string {
+        $userId = Auth::id();
+        $totalFiles = $includeInformation == true ? 1 : 0;
+
+        foreach ($groupedDocuments as $documents) {
+            foreach ($documents as $document){
+                if (Storage::disk('local')->exists($document['file_path']))
+                    $totalFiles += 1;
+            }
+        }
+        
+        $startPercent = 10;
+        $incrementPercent = (int) round(90 / $totalFiles);
+        $currentPercent = $startPercent;
+        $currentFile = 0;
+        
         $zip = new ZipArchive();
         $starting_name = $this->last_name . '_' . $this->first_name;
         $zipFileName = $starting_name . '.zip';
@@ -544,6 +564,8 @@ class Scholar extends Model
             $zip->addFromString($starting_name . '.json', $this->getScholarProfileAsJSON());
             $zip->addFromString($starting_name . '.txt', $this->getScholarProfileAsTXT());
             $this->appendTemporaryInfoSheetToZip($zip);
+
+            $currentFile += $this->hasUploadedInfoSheet() ? 0 : 1;
         }
 
         foreach ($groupedDocuments as $files) {
@@ -553,11 +575,30 @@ class Scholar extends Model
                     $fileType = Str::replace(' ', '_', $file['file_type_name']);
                     $fileName = Str::replace(' ', '_', $file['file_name']);
                     $zip->addFile($absolute_path, 'documents/' . $fileType . '/' . $fileName);
+
+                    $currentFile += 1;
+                    $currentPercent = min(round($incrementPercent + $currentPercent), 99);
+
+                    ScholarExportProgressUpdated::dispatch(
+                        $userId,
+                        $exportId,
+                        min($currentPercent, 99),
+                        "Compiling documents {$currentFile} of {$totalFiles}...",
+                        'processing'
+                    );
                 }
             }
         }
 
         $zip->close();
+
+        ScholarExportProgressUpdated::dispatch(
+            $userId,
+            $exportId,
+            100,
+            'Archive ready!',
+            'ready'
+        );
 
         return $zipPath;
     }

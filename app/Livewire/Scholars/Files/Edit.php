@@ -149,7 +149,7 @@ class Edit extends Component
 
         session()->flash('success', 'Document updated and saved successfully!');
 
-        return redirect($this->return_url ?? route('scholars.show', $this->scholar->id));
+        return redirect($this->return_url . '?open_scholar=' . $this->scholar->id ?? route('scholars.show', $this->scholar->id));
     }
 
     // Runs every time a component is updated

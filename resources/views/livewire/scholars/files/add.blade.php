@@ -101,7 +101,8 @@
                         <div class="preview-grid-wrapper" id="preview-grid-wrapper" style="display: none;" wire:ignore>
                             <div class="d-flex justify-content-between align-items-center mb-3">
                                 <div class="preview-grid-title m-0">Document Pages & Sort Order</div>
-                                <small class="text-muted"><i class="ph ph-info me-1"></i>Drag to reorder pages</small>
+                                <small class="text-muted"><i class="ph ph-info me-1"></i>Drag to reorder pages. 
+                                    Right-Click to zoom</small>
                             </div>
                             <div id="image_preview_container" class="preview-container" wire:ignore></div>
                         </div>
@@ -115,7 +116,76 @@
                             </button>
                         </div>
                     </form>
+
+                    <div class="progressBar" id="uploadProgressContainer" hidden wire:ignore role="region"
+                        aria-live="polite">
+                        <div class="progressBar__header">
+                            <span class="progressBar__label" id="uploadProgressLabel">Extracting selected
+                                cards...</span>
+                            <span class="progressBar__percent" id="uploadProgressPercent">0%</span>
+                        </div>
+                        <div class="progressBar__track" id="uploadProgressTrack" role="progressbar" aria-valuemin="0"
+                            aria-valuemax="100" aria-valuenow="0">
+                            <div class="progressBar__fill" id="uploadProgressFill" style="width: 0%;"></div>
+                        </div>
+                    </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- Client-Side Single-Page Quick Preview Modal (Right-click on preview-media-container) --}}
+    <div id="quickPreviewModal" class="quick-preview-modal" hidden wire:ignore role="dialog" aria-modal="true"
+        aria-label="Document Page Preview">
+        <div id="quickPreviewBackdrop" class="quick-preview-backdrop"></div>
+
+        <button type="button" id="quickPreviewCloseBtn" class="quick-preview-close-btn" title="Close Preview">
+            <i class="ph ph-x fs-2"></i>
+        </button>
+
+        {{-- Top Centered Toolbar --}}
+        <div class="quick-preview-toolbar">
+            <span id="quickPreviewPageDisplay" class="small fw-semibold text-secondary me-1">Page 1 / 1</span>
+            <div class="quick-preview-toolbar__divider"></div>
+
+            <div class="quick-preview-toolbar__group">
+                <button type="button" id="quickPreviewZoomOutBtn"
+                    class="btn btn-link text-dark p-0 border-0 shadow-none me-2" title="Zoom Out (-25%)">
+                    <i class="ph ph-minus fs-6"></i>
+                </button>
+                <span id="quickPreviewZoomDisplay" class="small fw-semibold me-2">100%</span>
+                <button type="button" id="quickPreviewZoomInBtn" class="btn btn-link text-dark p-0 border-0 shadow-none"
+                    title="Zoom In (+25%)">
+                    <i class="ph ph-plus fs-6"></i>
+                </button>
+            </div>
+
+            <div class="quick-preview-toolbar__divider"></div>
+
+            <button type="button" id="quickPreviewToolbarPrevBtn"
+                class="btn btn-link text-dark p-1 border-0 shadow-none" title="Previous Page">
+                <i class="ph ph-caret-left fs-5"></i>
+            </button>
+            <button type="button" id="quickPreviewToolbarNextBtn"
+                class="btn btn-link text-dark p-1 border-0 shadow-none" title="Next Page">
+                <i class="ph ph-caret-right fs-5"></i>
+            </button>
+        </div>
+
+        {{-- Far-Left & Far-Right Google Drive Style Chevrons --}}
+        <button type="button" id="quickPreviewLeftChevron" class="quick-preview-chevron quick-preview-chevron--left"
+            title="Previous Page" hidden>
+            <i class="ph ph-caret-left fs-4"></i>
+        </button>
+        <button type="button" id="quickPreviewRightChevron" class="quick-preview-chevron quick-preview-chevron--right"
+            title="Next Page" hidden>
+            <i class="ph ph-caret-right fs-4"></i>
+        </button>
+
+        {{-- Centered Scrollable Single-Page Image Stage (Scrollbars Hidden) --}}
+        <div id="quickPreviewStage" class="quick-preview-stage">
+            <div id="quickPreviewPaper" class="quick-preview-paper">
+                <img id="quickPreviewImage" src="" alt="Page Preview" draggable="false">
             </div>
         </div>
     </div>
@@ -619,8 +689,14 @@
         // Updates the page numbers in the paper container and the file list in the side bar
         function updatePreviewNumbers() {
             const cards = previewContainer.querySelectorAll('.preview-card-item');
+            const perFileCounts = new Map();
 
             cards.forEach((card, index) => {
+                const fileId = card.dataset.fileId || `__page_${index}`;
+                const filePageNum = (perFileCounts.get(fileId) || 0) + 1;
+                perFileCounts.set(fileId, filePageNum);
+                card.dataset.pageNumber = String(filePageNum);
+
                 const badge = card.querySelector('.page-badge');
                 if (badge) {
                     badge.textContent = `Page ${index + 1}`;
@@ -687,9 +763,273 @@
             return canvas.toDataURL('image/jpeg', quality);
         }
 
+        // Client-side Quick Preview Modal state & helpers
+        const quickPreviewState = {
+            fileId: null,
+            currentPage: 1,
+            totalPages: 1,
+            zoom: 100,
+        };
+
+        function getQuickPreviewElements() {
+            return {
+                modal: document.getElementById('quickPreviewModal'),
+                stage: document.getElementById('quickPreviewStage'),
+                paper: document.getElementById('quickPreviewPaper'),
+                image: document.getElementById('quickPreviewImage'),
+                pageDisplay: document.getElementById('quickPreviewPageDisplay'),
+                zoomDisplay: document.getElementById('quickPreviewZoomDisplay'),
+                zoomOutBtn: document.getElementById('quickPreviewZoomOutBtn'),
+                zoomInBtn: document.getElementById('quickPreviewZoomInBtn'),
+                toolbarPrevBtn: document.getElementById('quickPreviewToolbarPrevBtn'),
+                toolbarNextBtn: document.getElementById('quickPreviewToolbarNextBtn'),
+                leftChevron: document.getElementById('quickPreviewLeftChevron'),
+                rightChevron: document.getElementById('quickPreviewRightChevron'),
+                closeBtn: document.getElementById('quickPreviewCloseBtn'),
+                backdrop: document.getElementById('quickPreviewBackdrop'),
+            };
+        }
+
+        function applyQuickPreviewZoom() {
+            const { image, zoomDisplay, zoomOutBtn, zoomInBtn } = getQuickPreviewElements();
+            if (image && image.naturalWidth && image.naturalHeight) {
+                const availW = Math.max(240, window.innerWidth - 192);
+                const availH = Math.max(240, window.innerHeight - 120);
+                const fitScale = Math.min(availW / image.naturalWidth, availH / image.naturalHeight);
+                const zoomScale = quickPreviewState.zoom / 100;
+
+                image.style.width = `${Math.round(image.naturalWidth * fitScale * zoomScale)}px`;
+                image.style.height = `${Math.round(image.naturalHeight * fitScale * zoomScale)}px`;
+            }
+            if (zoomDisplay) {
+                zoomDisplay.textContent = `${quickPreviewState.zoom}%`;
+            }
+            if (zoomOutBtn) {
+                zoomOutBtn.disabled = quickPreviewState.zoom <= 50;
+            }
+            if (zoomInBtn) {
+                zoomInBtn.disabled = quickPreviewState.zoom >= 300;
+            }
+        }
+
+        function renderQuickPreviewPage(fileId, pageNumber) {
+            if (!previewContainer || !fileId) return false;
+
+            const fileCards = previewContainer.querySelectorAll(`.preview-card-item[data-file-id="${fileId}"]`);
+            if (!fileCards.length) return false;
+
+            const totalPages = fileCards.length;
+            const targetPage = Math.max(1, Math.min(totalPages, Number(pageNumber) || 1));
+            const targetCard = previewContainer.querySelector(
+                `.preview-card-item[data-file-id="${fileId}"][data-page-number="${targetPage}"]`
+            ) || fileCards[targetPage - 1];
+
+            if (!targetCard) return false;
+
+            const cardImg = targetCard.querySelector('img');
+            const cardCanvas = targetCard.querySelector('canvas');
+            const pageSrc = cardImg?.src || targetCard.dataset.imageSrc || (cardCanvas ? cardCanvas.toDataURL('image/png') : '');
+            if (!pageSrc) return false;
+
+            quickPreviewState.fileId = fileId;
+            quickPreviewState.currentPage = targetPage;
+            quickPreviewState.totalPages = totalPages;
+
+            const {
+                stage,
+                image,
+                pageDisplay,
+                toolbarPrevBtn,
+                toolbarNextBtn,
+                leftChevron,
+                rightChevron,
+            } = getQuickPreviewElements();
+
+            if (image) {
+                image.onload = () => {
+                    applyQuickPreviewZoom();
+                    if (stage) {
+                        stage.scrollTop = 0;
+                        stage.scrollLeft = 0;
+                    }
+                };
+                image.src = pageSrc;
+                image.alt = `Page ${targetPage} of ${totalPages}`;
+                if (image.complete && image.naturalWidth) {
+                    applyQuickPreviewZoom();
+                }
+            }
+            if (pageDisplay) {
+                pageDisplay.textContent = `Page ${targetPage} / ${totalPages}`;
+            }
+
+            const hasMultiplePages = totalPages > 1;
+            const isFirst = targetPage <= 1;
+            const isLast = targetPage >= totalPages;
+
+            if (toolbarPrevBtn) toolbarPrevBtn.disabled = isFirst;
+            if (toolbarNextBtn) toolbarNextBtn.disabled = isLast;
+
+            if (leftChevron) {
+                leftChevron.hidden = !hasMultiplePages;
+                leftChevron.disabled = isFirst;
+            }
+            if (rightChevron) {
+                rightChevron.hidden = !hasMultiplePages;
+                rightChevron.disabled = isLast;
+            }
+
+            applyQuickPreviewZoom();
+            return true;
+        }
+
+        function openQuickPreview(fileId, pageNumber = 1) {
+            const { modal } = getQuickPreviewElements();
+            if (!modal) return;
+
+            quickPreviewState.zoom = 100;
+            if (!renderQuickPreviewPage(fileId, pageNumber)) return;
+
+            modal.hidden = false;
+        }
+
+        function closeQuickPreview() {
+            const { modal, image } = getQuickPreviewElements();
+            if (!modal) return;
+
+            modal.hidden = true;
+            quickPreviewState.fileId = null;
+            if (image) {
+                image.src = '';
+                image.style.width = '';
+                image.style.height = '';
+            }
+        }
+
+        function goToQuickPreviewPage(delta) {
+            if (!quickPreviewState.fileId) return;
+            renderQuickPreviewPage(quickPreviewState.fileId, quickPreviewState.currentPage + delta);
+        }
+
+        function changeQuickPreviewZoom(delta) {
+            const nextZoom = Math.max(50, Math.min(300, quickPreviewState.zoom + delta));
+            if (nextZoom === quickPreviewState.zoom) return;
+            quickPreviewState.zoom = nextZoom;
+            applyQuickPreviewZoom();
+        }
+
+        if (previewContainer) {
+            previewContainer.addEventListener('contextmenu', function (event) {
+                const mediaContainer = event.target.closest('.preview-media-container');
+                if (!mediaContainer || event.target.closest('.btn-remove-page')) return;
+
+                event.preventDefault();
+
+                const card = mediaContainer.closest('.preview-card-item');
+                if (!card) return;
+
+                const fileId = card.dataset.fileId;
+                const pageNumber = Number(card.dataset.pageNumber) || 1;
+                openQuickPreview(fileId, pageNumber);
+            });
+        }
+
+        const qpElements = getQuickPreviewElements();
+        qpElements.closeBtn?.addEventListener('click', closeQuickPreview);
+        qpElements.backdrop?.addEventListener('click', closeQuickPreview);
+        qpElements.stage?.addEventListener('click', function (event) {
+            if (event.target === qpElements.stage || event.target === qpElements.paper) {
+                closeQuickPreview();
+            }
+        });
+        qpElements.zoomInBtn?.addEventListener('click', () => changeQuickPreviewZoom(25));
+        qpElements.zoomOutBtn?.addEventListener('click', () => changeQuickPreviewZoom(-25));
+        qpElements.toolbarPrevBtn?.addEventListener('click', () => goToQuickPreviewPage(-1));
+        qpElements.toolbarNextBtn?.addEventListener('click', () => goToQuickPreviewPage(1));
+        qpElements.leftChevron?.addEventListener('click', () => goToQuickPreviewPage(-1));
+        qpElements.rightChevron?.addEventListener('click', () => goToQuickPreviewPage(1));
+
+        window.addEventListener('resize', () => {
+            const { modal } = getQuickPreviewElements();
+            if (modal && !modal.hidden) {
+                applyQuickPreviewZoom();
+            }
+        });
+
+        document.addEventListener('keydown', function (event) {
+            const { modal } = getQuickPreviewElements();
+            if (!modal || modal.hidden) return;
+
+            if (event.key === 'Escape') {
+                closeQuickPreview();
+            } else if (event.key === 'ArrowLeft') {
+                goToQuickPreviewPage(-1);
+            } else if (event.key === 'ArrowRight') {
+                goToQuickPreviewPage(1);
+            }
+        });
+
+        function updateUploadProgress(percent, label) {
+            const container = document.getElementById('uploadProgressContainer');
+            const labelEl = document.getElementById('uploadProgressLabel');
+            const percentEl = document.getElementById('uploadProgressPercent');
+            const trackEl = document.getElementById('uploadProgressTrack');
+            const fillEl = document.getElementById('uploadProgressFill');
+
+            if (!container || !fillEl) return;
+
+            const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
+            const roundedPercent = Math.round(safePercent);
+
+            if (labelEl && typeof label === 'string') {
+                labelEl.textContent = label;
+            }
+            if (percentEl) {
+                percentEl.textContent = `${roundedPercent}%`;
+            }
+            if (trackEl) {
+                trackEl.setAttribute('aria-valuenow', String(roundedPercent));
+            }
+            fillEl.style.width = `${safePercent.toFixed(2)}%`;
+        }
+
+        function showUploadProgress(initialPercent = 0, initialLabel = 'Extracting selected cards...') {
+            const container = document.getElementById('uploadProgressContainer');
+            if (!container) return;
+
+            container.classList.remove('progressBar--error');
+            container.hidden = false;
+            updateUploadProgress(initialPercent, initialLabel);
+            container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function failUploadProgress(label = 'Error encountered.') {
+            const container = document.getElementById('uploadProgressContainer');
+            const labelEl = document.getElementById('uploadProgressLabel');
+            if (!container) return;
+
+            container.hidden = false;
+            container.classList.add('progressBar--error');
+
+            if (labelEl && typeof label === 'string') {
+                labelEl.textContent = label;
+            }
+        }
+
+        function hideUploadProgress() {
+            const container = document.getElementById('uploadProgressContainer');
+            if (!container) return;
+
+            container.hidden = true;
+            container.classList.remove('progressBar--error');
+            updateUploadProgress(0, 'Extracting selected cards...');
+        }
+
         form.addEventListener('submit', async function (e) {
             e.preventDefault();
             if (isCompiling) return;
+
+            showUploadProgress(0, 'Extracting selected cards...');
 
             const cards = previewContainer.querySelectorAll('.preview-card-item');
 
@@ -709,9 +1049,24 @@
             };
 
             if (cards.length === 0) {
+                hideUploadProgress();
                 alert("A document must contain at least one page or file. Please add a file before saving.");
                 return;
             }
+
+            // Group selected page cards by source file so 90% is split across files, then pages per file
+            const filePageCounts = new Map();
+            cards.forEach((card, idx) => {
+                const fileId = card.dataset.fileId || `__page_${idx}`;
+                filePageCounts.set(fileId, (filePageCounts.get(fileId) || 0) + 1);
+            });
+
+            const totalFiles = Math.max(filePageCounts.size, 1);
+            const perFilePercent = 90 / totalFiles;
+            const fileSeenCounts = new Map();
+            let currentPercent = 10;
+
+            updateUploadProgress(currentPercent, 'Merging files...');
 
             isCompiling = true;
             const originalBtnHtml = submitBtn.innerHTML;
@@ -727,6 +1082,15 @@
 
                 for (let i = 0; i < cards.length; i++) {
                     const card = cards[i];
+                    const fileId = card.dataset.fileId || `__page_${i}`;
+                    const totalPagesForFile = filePageCounts.get(fileId) || 1;
+                    const pageInFile = (fileSeenCounts.get(fileId) || 0) + 1;
+                    fileSeenCounts.set(fileId, pageInFile);
+                    const perPagePercent = perFilePercent / totalPagesForFile;
+
+                    const fileListItem = document.querySelector(`.added-file-item[data-file-id="${fileId}"] span`);
+                    const fileLabel = fileListItem ? fileListItem.textContent : `file`;
+
                     let imgData = '';
 
                     const canvas = card.querySelector('canvas');
@@ -740,7 +1104,11 @@
                         imgData = card.dataset.imageSrc;
                     }
 
-                    if (!imgData) continue;
+                    if (!imgData) {
+                        currentPercent += perPagePercent;
+                        updateUploadProgress(currentPercent, `Merging ${fileLabel} (Page ${pageInFile}/${totalPagesForFile})...`);
+                        continue;
+                    }
 
                     const imgObj = await loadImage(imgData);
                     const compressedImgData = compressImage(imgObj, 1);
@@ -772,11 +1140,18 @@
                     const y = (pageHeight - imgHeight) / 2;
 
                     doc.addImage(compressedImgData, "JPEG", x, y, imgWidth, imgHeight, undefined, 'NONE');
+
+                    currentPercent += perPagePercent;
+                    updateUploadProgress(
+                        currentPercent,
+                        `Merging ${fileLabel} (Page ${pageInFile}/${totalPagesForFile})...`
+                    );
                 }
 
                 if (!doc) throw new Error("No pages could be compiled into the PDF.");
 
                 const pdfBlob = doc.output('blob');
+                updateUploadProgress(99, 'Uploading & saving PDF to the database...');
 
                 // Creates a destined URL to view the file, debugging whether the PDF is being compiled properly
                 // const blobUrl = URL.createObjectURL(pdfBlob);
@@ -805,6 +1180,7 @@
                         async () => {
                             try {
                                 await $wire.saveCompiledPdf(finalName);
+                                updateUploadProgress(100, 'Upload complete!');
                                 resolve();
                             } catch (err) {
                                 reject(err);
@@ -817,6 +1193,7 @@
                 });
             } catch (error) {
                 console.error(error);
+                failUploadProgress('Error encountered.');
                 alert('Error compiling PDF: ' + error.message);
                 submitBtn.innerHTML = originalBtnHtml;
                 isCompiling = false;
