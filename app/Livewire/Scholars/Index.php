@@ -3,13 +3,17 @@
 namespace App\Livewire\Scholars;
 
 use Illuminate\Support\Facades\Cache;
+use App\Models\AuditLog;
 use App\Models\ClearanceStatus;
 use App\Models\Course;
 use App\Models\Scholar;
 use App\Models\Scholarship;
 use App\Models\ScholarshipType;
 use App\Models\School;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Livewire\Component;
 use ZipArchive;
 use Livewire\Attributes\Renderless;
@@ -30,22 +34,221 @@ class Index extends Component
         // }
     }
 
-    public function printScholars(): void{
-        /**
-         * Get recent info sheet version id of a scholar
-         * Call out the route to get file URL with that id
-         * Use the file URL to print it instead.
-         */
-    }
+    #[Renderless]
+    public function downloadScholars(
+        string $exportId,
+        array $scholarIds,
+        array $fileTypes = [],
+        bool $includeInformation = false,
+        bool $selectAll = false
+    ) {
+        $scholarIds = array_values(array_unique(array_filter(
+            array_map('intval', $scholarIds),
+            fn (int $id): bool => $id > 0
+        )));
 
-    public function downloadScholars(array $scholarIds){
-        $zipPath = Scholar::downloadScholars($scholarIds);
+        if (empty($scholarIds)) {
+            return ['error' => 'No scholars selected for download.'];
+        }
 
-        return response()->download($zipPath)->deleteFileAfterSend(true);
+        try {
+            if ($selectAll === true) {
+                $zipPath = Scholar::downloadAllScholarsDocuments($exportId, $scholarIds);
+            } else {
+                // Prepare unique available file types for the selected scholars via getAvailableFileTypes()
+                $availableRows = Scholar::getAvailableFileTypes($scholarIds);
+                $availableFileTypes = array_values(array_unique(array_filter(array_map(
+                    fn ($row): string => trim((string) ($row->{'File Type Name'} ?? '')),
+                    $availableRows
+                ))));
+
+                $requestedFileTypes = array_values(array_unique(array_filter(array_map(
+                    fn ($type): string => trim((string) $type),
+                    $fileTypes
+                ))));
+
+                $resolvedFileTypes = array_values(array_intersect($requestedFileTypes, $availableFileTypes));
+
+                if ($includeInformation && !in_array('Information Sheet', $resolvedFileTypes, true)) {
+                    $resolvedFileTypes[] = 'Information Sheet';
+                }
+
+                $zipPath = Scholar::downloadSelectedScholarsDocuments($exportId, $scholarIds, $resolvedFileTypes);
+            }
+
+            if ($zipPath && file_exists($zipPath)) {
+                $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
+                $signedUrl = URL::temporarySignedRoute(
+                    'scholars.exports.download',
+                    now()->addMinutes(10),
+                    [
+                        'exportId' => $safeExportId,
+                        'user' => Auth::id(),
+                    ]
+                );
+
+                return ['download_url' => $signedUrl];
+            }
+
+            return ['error' => 'Failed to locate the generated ZIP archive.'];
+        } catch (\Throwable $e) {
+            return ['error' => $e->getMessage()];
+        }
     }
 
     public function moveScholars(array $scholarIds): void {
 
+    }
+
+    #[Renderless]
+    public function getAvailableFileTypes(array $scholarIds): array
+    {
+        $scholarIds = array_values(array_unique(array_map('intval', $scholarIds)));
+
+        if (empty($scholarIds)) {
+            return [];
+        }
+
+        $rows = Scholar::getAvailableFileTypes($scholarIds);
+
+        return array_values(array_filter(
+            array_map(
+                fn ($row): string => trim((string) ($row->{'File Type Name'} ?? '')),
+                $rows
+            ),
+            fn (string $name): bool => $name !== '' && $name !== 'Information Sheet'
+        ));
+    }
+
+    /**
+     * Query requested document groups and generate stream URLs for selected scholars
+     * sorted in descending scholar ID order.
+     *
+     * @param  array<int, int|string>  $scholarIds
+     * @param  array<int, string>  $fileTypes
+     * @return array<int, array<string, mixed>>
+     */
+    #[Renderless]
+    public function getBatchScholarFiles(
+        array $scholarIds,
+        array $fileTypes = [],
+        bool $includeInformation = false,
+        bool $selectAll = false
+    ): array {
+        $scholarIds = array_values(array_unique(array_filter(array_map('intval', $scholarIds), fn (int $id): bool => $id > 0)));
+        if (empty($scholarIds)) {
+            return [];
+        }
+
+        // 1. Sort selected scholars in descending order
+        rsort($scholarIds, SORT_NUMERIC);
+
+        $requestedTypes = array_values(array_unique(array_filter(array_map(
+            fn ($type): string => trim((string) $type),
+            $fileTypes
+        ))));
+
+        if (($includeInformation || $selectAll) && !in_array('Information Sheet', $requestedTypes, true)) {
+            $requestedTypes[] = 'Information Sheet';
+        }
+
+        $scholarsById = Scholar::whereIn('id', $scholarIds)->get()->keyBy('id');
+        $scholar_files = [];
+
+        // 2. Query all requested file groups per scholar first
+        foreach ($scholarIds as $scholarId) {
+            $scholar = $scholarsById->get($scholarId);
+            if (!$scholar) {
+                continue;
+            }
+
+            if ($selectAll && empty($requestedTypes)) {
+                $fileGroups = $scholar->getScholarGroupedDocumentsForDownloading();
+            } else {
+                $fileGroups = $scholar->getScholarSelectedGroupedDocumentsForDownloading($requestedTypes);
+            }
+
+            foreach ($fileGroups as $groupName => &$files) {
+                foreach ($files as &$file) {
+                    if (empty($file['document_uuid'])) {
+                        continue;
+                    }
+
+                    $uploadedAt = strtotime($file['updated_at'] ?? $file['created_at'] ?? 'now');
+                    $file['secure_stream_url'] = route('documents.view', ['document' => $file['document_uuid']]) . '?v=' . $uploadedAt;
+                }
+                unset($file);
+            }
+            unset($files);
+
+            // Include generated temporary Information Sheet stream when scholar has no uploaded Information Sheet
+            if (($includeInformation || $selectAll) && empty($fileGroups['Information Sheet']) && !$scholar->hasInfoSheet()) {
+                $fileGroups = [
+                    'Information Sheet' => [
+                        [
+                            'file_name' => 'Temporary Information Sheet.pdf',
+                            'file_type_name' => 'Information Sheet',
+                            'mime_type' => 'application/pdf',
+                            'document_uuid' => null,
+                            'secure_stream_url' => route('scholars.info-sheet.view', ['scholar' => $scholar->id]),
+                        ],
+                    ],
+                ] + $fileGroups;
+            }
+
+            if (!empty($fileGroups)) {
+                $scholar_files[] = [
+                    'scholar_id' => $scholar->id,
+                    'scholar_name' => $scholar->getFullName(),
+                    'file_groups' => $fileGroups,
+                ];
+            }
+        }
+
+        return $scholar_files;
+    }
+
+    #[Renderless]
+    public function writeAudit(
+        string $action,
+        array $scholarIds = [],
+        array $fileTypes = [],
+        bool $includeInformation = false,
+        bool $selectAll = false
+    ): void {
+        $scholarIds = array_values(array_unique(array_filter(
+            array_map('intval', $scholarIds),
+            fn (int $id): bool => $id > 0
+        )));
+
+        if (empty($scholarIds)) {
+            return;
+        }
+
+        if ($selectAll) {
+            $fileTypesIncluded = $this->getAvailableFileTypes($scholarIds);
+            array_unshift($fileTypesIncluded, 'Information Sheet');
+        } else {
+            $fileTypesIncluded = array_values(array_unique(array_filter(array_map(
+                fn ($type): string => trim((string) $type),
+                $fileTypes
+            ))));
+
+            if ($includeInformation && !in_array('Information Sheet', $fileTypesIncluded, true)) {
+                $fileTypesIncluded[] = 'Information Sheet';
+            }
+        }
+
+        $fileTypesIncluded = array_values(array_unique($fileTypesIncluded));
+        $normalizedAction = Str::lower($action);
+        $deliveryMode = $normalizedAction === 'downloaded' ? 'zip' : 'inline';
+
+        AuditLog::recordBatchDocumentAccess(
+            $normalizedAction,
+            $scholarIds,
+            $fileTypesIncluded,
+            $deliveryMode
+        );
     }
 
     #[Renderless]
@@ -133,7 +336,7 @@ class Index extends Component
                     OR regions.abbreviation LIKE ?
                 )
             ';
-            $bindings = array_fill(0, 11, '%'.$trimmed.'%');
+            $bindings = array_fill(0, 13, '%'.$trimmed.'%');
         }
 
         $sql .= ' ORDER BY year_of_award DESC, last_name ASC';

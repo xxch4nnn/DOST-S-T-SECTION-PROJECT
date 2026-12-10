@@ -267,6 +267,48 @@ class Scholar extends Model
         }
     }
 
+    public static function getAvailableFileTypes(array $scholarIds): array {
+        $scholarIds = array_values(array_unique(array_map("strval", $scholarIds)));
+
+        if (empty($scholarIds))
+            return [];
+
+        $placeholders = implode(", ", array_fill(0, count($scholarIds), '?'));
+       
+        $all_scholar_file_types = DB::select("
+            WITH
+                RankedVersions AS (
+                    SELECT
+                        document_uuid,
+                        file_type_id,
+                        version_number as document_version,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY
+                                document_uuid
+                            ORDER BY
+                                version_number DESC
+                        ) as rn
+                    FROM
+                        document_versions
+                )
+            SELECT DISTINCT
+                ft.name AS 'File Type Name'
+            FROM
+                documents AS d
+                INNER JOIN RankedVersions AS rv ON d.uuid = rv.document_uuid
+                AND rv.rn = 1
+                INNER JOIN file_types AS ft ON rv.file_type_id = ft.id
+            WHERE
+                d.documentable_type = ?
+                AND d.documentable_id IN ({$placeholders})
+                AND d.deleted_at IS NULL
+            ORDER BY
+                ft.name ASC;        
+        ", [ Scholar::class, ...$scholarIds ]);
+        
+        return $all_scholar_file_types;
+    }
+
     public static function getNumberOfFilesLinkedToScholar(int $scholarId): int{
         if (Scholar::find($scholarId) == null)
             return -1;
@@ -318,6 +360,14 @@ class Scholar extends Model
     }
     
 
+    /**
+     * TODO: Edit the function to allow the following parameters:
+     *  - uuids (allow the user to pass their own set of document uuids to be included in the returned array)
+     *  - file types (allow the user to pass their own set of file types to be included in the returned array)
+     * 
+     * (Implement tring concatenation to handle the different parameters)
+     * 
+    */
     public function getScholarGroupedDocumentsForDownloading(): array
     {
         // Only get the information needed.
@@ -359,6 +409,70 @@ class Scholar extends Model
             "documentableType" => "App\\Models\\Scholar", 
             "scholarId" => $this->id
         ]);
+
+        $filesArray = json_decode(json_encode($documents), true);
+        $file_groups = collect($filesArray)->groupBy('file_type_name')->toArray();
+        return $file_groups;
+    }
+
+    /**
+     * TODO: Edit the function to allow the following parameters:
+     *  - uuids (allow the user to pass their own set of document uuids to be included in the returned array)
+     *  - file types (allow the user to pass their own set of file types to be included in the returned array)
+     * 
+     * (Implement tring concatenation to handle the different parameters)
+     * 
+    */
+    public function getScholarSelectedGroupedDocumentsForDownloading(array $file_types): array
+    {
+        $file_types = array_values(array_unique(array_filter(array_map(
+            fn ($type): string => trim((string) $type),
+            $file_types
+        ))));
+
+        if (empty($file_types)) {
+            return [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($file_types), '?'));
+
+        // Only get the information needed.
+        $documents = DB::select("
+            WITH RankedVersions AS (
+                SELECT 
+                    document_uuid,
+                    file_type_id,
+                    original_filename as file_name,
+                    file_path,
+                    created_at as uploaded_at,
+                    version_number,
+                    mime_type,
+                    ROW_NUMBER() OVER(PARTITION BY document_uuid ORDER BY version_number DESC) as rn
+                FROM document_versions
+            )
+            SELECT
+                rv.file_name,
+                ft.name as file_type_name,
+                d.status,
+                d.metadata,
+                d.created_at,
+                rv.uploaded_at as updated_at,
+                rv.version_number,
+
+                -- Columns for the internal query
+                rv.file_path,
+                rv.mime_type,
+                d.uuid as document_uuid
+            FROM documents AS d
+            INNER JOIN RankedVersions AS rv ON d.uuid = rv.document_uuid AND rv.rn = 1
+            INNER JOIN file_types AS ft 
+                ON rv.file_type_id = ft.id
+            WHERE d.documentable_type = ?
+                AND d.documentable_id = ?
+                AND d.deleted_at IS NULL
+                AND ft.name IN ({$placeholders})
+            ORDER BY ft.name ASC, rv.file_name ASC;
+        ", [Scholar::class, $this->id, ...$file_types]);
 
         $filesArray = json_decode(json_encode($documents), true);
         $file_groups = collect($filesArray)->groupBy('file_type_name')->toArray();
@@ -603,12 +717,269 @@ class Scholar extends Model
         return $zipPath;
     }
     
-    public static function downloadAllScholarsDocuments(array $scholarIds, str $groupBy){
+    public static function downloadAllScholarsDocuments(string $exportId, array $scholarIds): string
+    {
+        $userId = Auth::id();
 
+        $scholarIds = array_values(array_unique(array_filter(array_map(
+            fn ($id): string => trim((string) $id),
+            $scholarIds
+        ))));
+
+        if (empty($scholarIds)) {
+            throw new \RuntimeException('No scholars selected for download.');
+        }
+
+        $selectedScholars = Scholar::whereIn('id', $scholarIds)
+            ->orderBy('last_name', 'asc')
+            ->get()
+            ->groupBy(function ($scholar) {
+                return (string) ($scholar->year_of_award ?? 'Unknown');
+            });
+
+        $totalScholars = max($selectedScholars->flatten(1)->count(), 1);
+        $scholarShare = 100 / $totalScholars;
+        $processedScholars = 0;
+
+        // Prepares the ZIP File name & path
+        $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId) ?: Str::uuid()->toString();
+        $zip = new ZipArchive();
+        $zipFileName = "Scholar_Information_{$safeExportId}.zip";
+
+        // Create a temporary folder for the ZIP File.
+        if (!Storage::disk('local')->exists('temp')) {
+            Storage::disk('local')->makeDirectory('temp');
+        }
+
+        // Creates the temporary path for the zip file
+        $zipPath = Storage::disk('local')->path('temp/' . $zipFileName);
+        $openResult = $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        if ($openResult !== true) {
+            throw new \RuntimeException('Failed to open ZIP archive. Error code: ' . $openResult);
+        }
+
+        $hasArchivedEntries = false;
+
+        foreach ($selectedScholars as $scholars) {
+            foreach ($scholars as $scholar) {
+                $scholarStartPercent = $processedScholars * $scholarShare;
+                $groupedDocuments = $scholar->getScholarGroupedDocumentsForDownloading();
+
+                $needsTempInfoSheet = !isset($groupedDocuments['Information Sheet']) && !$scholar->hasUploadedInfoSheet();
+                $totalFiles = $needsTempInfoSheet ? 1 : 0;
+
+                foreach ($groupedDocuments as $documents) {
+                    foreach ($documents as $document) {
+                        if (!empty($document['file_path']) && Storage::disk('local')->exists($document['file_path'])) {
+                            $totalFiles += 1;
+                        }
+                    }
+                }
+
+                // Define the year and scholar naming convention
+                $year = $scholar->year_of_award ?? 'Unknown_Year';
+                $starting_name = $scholar->last_name . '_' . $scholar->first_name;
+
+                // Define the internal path prefix inside the zip
+                $internalFolderPrefix = $year . '/' . $starting_name . '/';
+
+                $zip->addFromString($internalFolderPrefix . $starting_name . '.json', $scholar->getScholarProfileAsJSON());
+                $zip->addFromString($internalFolderPrefix . $starting_name . '.txt', $scholar->getScholarProfileAsTXT());
+                $hasArchivedEntries = true;
+
+
+                // Add a temporary PDF Info Sheet if the scholar has no uploaded Information Sheet
+                if ($needsTempInfoSheet) {
+                    $scholar->appendTemporaryInfoSheetToZip($zip, $internalFolderPrefix);
+                }
+
+                foreach ($groupedDocuments as $files) {
+                    foreach ($files as $file) {
+                        if (!empty($file['file_path']) && Storage::disk('local')->exists($file['file_path'])) {
+                            $absolute_path = Storage::disk('local')->path($file['file_path']);
+                            $fileType = Str::replace(' ', '_', $file['file_type_name']);
+                            $fileName = Str::replace(' ', '_', $file['file_name']);
+
+                            $zip->addFile(
+                                $absolute_path,
+                                $internalFolderPrefix . 'documents/' . $fileType . '/' . $fileName
+                            );
+                        }
+                    }
+                }
+
+                $processedScholars += 1;
+
+                $currentPercent = (int) min(round($scholarStartPercent + ($scholarShare * 0.9)), 99);
+
+                ScholarExportProgressUpdated::dispatch(
+                    $userId,
+                    $exportId,
+                    $currentPercent,
+                    "Zipping all files for {$year} - {$scholar->last_name} ({$processedScholars} out of {$totalScholars} scholars)...",
+                    'processing'
+                );
+            }
+        }
+
+        $zip->close();
+
+        if (!$hasArchivedEntries || !file_exists($zipPath)) {
+            throw new \RuntimeException('No downloadable documents were found for the selected scholars.');
+        }
+
+        ScholarExportProgressUpdated::dispatch(
+            $userId,
+            $exportId,
+            100,
+            'Download ready!',
+            'ready'
+        );
+
+        return $zipPath;
     }
 
-    public static function downloadSelectedScholarsDocuments(array $scholarIds, $groupBy){
-    
+    public static function downloadSelectedScholarsDocuments(string $exportId, array $scholarIds, array $file_types): string
+    {
+        $userId = Auth::id();
+
+        $scholarIds = array_values(array_unique(array_filter(array_map(
+            fn ($id): string => trim((string) $id),
+            $scholarIds
+        ))));
+
+        $file_types = array_values(array_unique(array_filter(array_map(
+            fn ($type): string => trim((string) $type),
+            $file_types
+        ))));
+
+        if (empty($scholarIds)) {
+            throw new \RuntimeException('No scholars selected for download.');
+        }
+
+        if (empty($file_types)) {
+            throw new \RuntimeException('No file types selected for download.');
+        }
+
+        $selectedScholars = Scholar::whereIn('id', $scholarIds)
+            ->orderBy('last_name', 'asc')
+            ->get()
+            ->groupBy(function ($scholar) {
+                return (string) ($scholar->year_of_award ?? 'Unknown');
+            });
+
+        $totalScholars = max($selectedScholars->flatten(1)->count(), 1);
+        $scholarShare = 100 / $totalScholars;
+        $processedScholars = 0;
+
+        // Prepares the ZIP File name & path
+        $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId) ?: Str::uuid()->toString();
+        $zip = new ZipArchive();
+        $zipFileName = "Scholar_Information_{$safeExportId}.zip";
+
+        // Create a temporary folder for the ZIP File.
+        if (!Storage::disk('local')->exists('temp')) {
+            Storage::disk('local')->makeDirectory('temp');
+        }
+
+        // Creates the temporary path for the zip file
+        $zipPath = Storage::disk('local')->path('temp/' . $zipFileName);
+        $openResult = $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        if ($openResult !== true) {
+            throw new \RuntimeException('Failed to open ZIP archive. Error code: ' . $openResult);
+        }
+
+        $includeInfoSheet = in_array('Information Sheet', $file_types, true);
+        $hasArchivedEntries = false;
+
+        foreach ($selectedScholars as $scholars) {
+            foreach ($scholars as $scholar) {
+                $scholarStartPercent = $processedScholars * $scholarShare;
+                $groupedDocuments = $scholar->getScholarSelectedGroupedDocumentsForDownloading($file_types);
+
+                $needsTempInfoSheet = $includeInfoSheet && !isset($groupedDocuments['Information Sheet']) && !$scholar->hasUploadedInfoSheet();
+                $totalFiles = $needsTempInfoSheet ? 1 : 0;
+
+                foreach ($groupedDocuments as $documents) {
+                    foreach ($documents as $document) {
+                        if (!empty($document['file_path']) && Storage::disk('local')->exists($document['file_path'])) {
+                            $totalFiles += 1;
+                        }
+                    }
+                }
+
+                // Skips scholars without any matching documents under the given file types
+                if ($totalFiles === 0) {
+                    $processedScholars += 1;
+                    continue;
+                }
+
+                // Define the year and scholar naming convention
+                $year = $scholar->year_of_award ?? 'Unknown_Year';
+                $starting_name = $scholar->last_name . '_' . $scholar->first_name;
+
+                // Define the internal path prefix inside the zip
+                $internalFolderPrefix = $year . '/' . $starting_name . '/';
+
+                if ($includeInfoSheet) {
+                    $zip->addFromString($internalFolderPrefix . $starting_name . '.json', $scholar->getScholarProfileAsJSON());
+                    $zip->addFromString($internalFolderPrefix . $starting_name . '.txt', $scholar->getScholarProfileAsTXT());
+                }
+                $hasArchivedEntries = true;
+
+                $currentFile = 0;
+
+                // Add a temporary PDF Info Sheet if the scholar has no uploaded Information Sheet
+                if ($needsTempInfoSheet) {
+                    $scholar->appendTemporaryInfoSheetToZip($zip, $internalFolderPrefix);
+                    $currentFile += 1;
+                }
+
+                foreach ($groupedDocuments as $files) {
+                    foreach ($files as $file) {
+                        if (!empty($file['file_path']) && Storage::disk('local')->exists($file['file_path'])) {
+                            $absolute_path = Storage::disk('local')->path($file['file_path']);
+                            $fileType = Str::replace(' ', '_', $file['file_type_name']);
+                            $fileName = Str::replace(' ', '_', $file['file_name']);
+
+                            $zip->addFile(
+                                $absolute_path,
+                                $internalFolderPrefix . 'documents/' . $fileType . '/' . $fileName
+                            );
+                            $currentFile += 1;
+                        }
+                    }
+                }
+
+                $processedScholars += 1;
+
+                $currentPercent = (int) min(round($scholarStartPercent + ($scholarShare * 0.9)), 99);
+
+                ScholarExportProgressUpdated::dispatch(
+                    $userId,
+                    $exportId,
+                    $currentPercent,
+                    "Zipping all files for {$year} - {$scholar->last_name} ({$processedScholars} out of {$totalScholars} scholars)...",
+                    'processing'
+                );
+            }
+        }
+
+        $zip->close();
+
+        if (!$hasArchivedEntries || !file_exists($zipPath)) {
+            throw new \RuntimeException('No matching documents were found for the selected scholars and file types.');
+        }
+
+        ScholarExportProgressUpdated::dispatch(
+            $userId,
+            $exportId,
+            100,
+            'Download ready!',
+            'ready'
+        );
+
+        return $zipPath;
     }
 
     public static function downloadScholars(array $scholarIds){

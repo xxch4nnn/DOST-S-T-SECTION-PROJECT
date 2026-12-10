@@ -65,11 +65,11 @@ Associated files:
             </button>
             <span class="batch-count-label"></span>
             <div class="batch-action-icons">
-                <button type="button" class="batch-icon-btn" title="Print Scholar(s)" id="printScholarsBtn" hidden><i
+                <button type="button" class="batch-icon-btn" title="Print Scholar(s)" id="printScholarsBtn"><i
                         class="ph ph-printer"></i></button>
                 <button type="button" class="batch-icon-btn" title="Download Scholar(s)" id="downloadScholarsBtn"><i
                         class="ph ph-download-simple"></i></button>
-                <button type="button" class="batch-icon-btn" title="Move Scholar(s)" id="moveScholarsBtn"><i
+                <button type="button" class="batch-icon-btn" title="Move Scholar(s)" id="moveScholarsBtn" hidden><i
                         class="ph ph-file-arrow-up"></i></button>
                 <button type="button" class="batch-icon-btn" title="Delete Scholar(s)" id="deleteScholarsBtn"><i
                         class="ph ph-trash"></i></button>
@@ -149,8 +149,113 @@ Associated files:
         {{-- Slide-over Drawer & Lightbox Viewer --}}
         <livewire:dashboard.scholar-drawer />
         <livewire:dashboard.document-viewer />
+
+        {{-- Centered Group Print / Download Modal --}}
+        <div id="batchExportModal" class="batch-export-modal" hidden wire:ignore role="dialog" aria-modal="true"
+            aria-labelledby="batchExportTitle">
+            <div id="batchExportBackdrop" class="batch-export-modal__backdrop"></div>
+
+            <div class="batch-export-modal__card">
+                <div class="download-panel__top justify-content-between">
+                    <button type="button" id="batchExportBackBtn" class="download-back-btn">
+                        <i class="ph ph-caret-left fs-5"></i>
+                        <span>Back</span>
+                    </button>
+                    <button type="button" id="batchExportCloseBtn"
+                        class="btn btn-link text-muted p-1 border-0 shadow-none text-decoration-none" title="Close">
+                        <i class="ph ph-x fs-5"></i>
+                    </button>
+                </div>
+
+                <hr class="my-3 text-secondary opacity-25">
+
+                <div class="download-panel__heading mt-1">
+                    <h2 class="download-panel__title" id="batchExportTitle">Export Scholarly Documents</h2>
+                    <p class="download-panel__subtitle mb-0" id="batchExportSubtitle">0 scholars selected</p>
+                </div>
+
+                {{-- Folder-style selection stack (Select All -> Information Sheet -> Scholarly Documents -> File Types) --}}
+                <div class="year-folders-stack download-folders-stack">
+                    {{-- 1. Select All --}}
+                    <div class="year-folder-item" id="batchExportAllFolder">
+                        <label class="year-folder-header download-folder-header" id="batchExportAllHeader">
+                            <div class="year-folder-tab">
+                                <input type="checkbox" id="batchExportAllCheckbox" class="year-folder-checkbox">
+                                <span class="year-folder-title download-folder-title">Select All Documents</span>
+                            </div>
+                        </label>
+                    </div>
+
+                    {{-- 2. Information Sheet --}}
+                    <div class="year-folder-item" id="batchExportInfoFolder">
+                        <label class="year-folder-header download-folder-header" id="batchExportInfoHeader">
+                            <div class="year-folder-tab">
+                                <input type="checkbox" id="batchExportInfoCheckbox" class="year-folder-checkbox">
+                                <span class="year-folder-title download-folder-title">Information Sheet</span>
+                            </div>
+                        </label>
+                    </div>
+
+                    {{-- 3. Scholarly Documents (File Types Only) --}}
+                    <div class="year-folder-item" id="batchExportDocsFolder">
+                        <div class="year-folder-header download-folder-header year-folder-header--expanded"
+                            id="batchExportDocsHeader">
+                            <div class="year-folder-tab">
+                                <input type="checkbox" id="batchExportDocsCheckbox" class="year-folder-checkbox">
+                                <span class="year-folder-title download-folder-title">Scholarly Documents</span>
+                            </div>
+                            <i class="ph ph-caret-right download-folder-chevron download-folder-chevron--open"
+                                id="batchExportDocsChevron"></i>
+                        </div>
+
+                        <div class="year-folder-body download-folder-body" id="batchExportDocsBody">
+                            <div id="batchExportTypesLoading" class="text-center text-muted py-4" hidden>
+                                <div class="spinner-border spinner-border-sm text-primary mb-2" role="status"></div>
+                                <p class="mb-0 small">Loading available file types...</p>
+                            </div>
+
+                            <div id="batchExportTypesEmpty" class="text-center text-muted py-4" hidden>
+                                <i class="ph ph-folder-open display-6 mb-2 text-secondary"></i>
+                                <p class="mb-0 fs-6">No documents uploaded for the selected scholar(s) yet.</p>
+                            </div>
+
+                            <div class="scholars-grid download-types-grid" id="batchExportFileTypesGrid"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="my-4 text-secondary opacity-25">
+
+                {{-- Single Reactive Action Button (Label & Icon switch between Print and Download) --}}
+                <div class="batch-export-modal__actions">
+                    <button type="button" id="batchExportActionBtn"
+                        class="btn-download-placeholder btn-download-placeholder--primary w-100">
+                        <i class="ph ph-download-simple fs-5" id="batchExportActionIcon"></i>
+                        <span id="batchExportActionLabel">Download</span>
+                    </button>
+                </div>
+
+                {{-- Progress Bar UI --}}
+                <div class="progressBar mt-3 mb-0" id="batchExportProgressContainer" hidden role="region"
+                    aria-live="polite">
+                    <div class="progressBar__header">
+                        <span class="progressBar__label" id="batchExportProgressLabel">Preparing...</span>
+                        <span class="progressBar__percent" id="batchExportProgressPercent">0%</span>
+                    </div>
+                    <div class="progressBar__track" id="batchExportProgressTrack" role="progressbar" aria-valuemin="0"
+                        aria-valuemax="100" aria-valuenow="0">
+                        <div class="progressBar__fill" id="batchExportProgressFill" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
+
+@assets
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+@endassets
 
 @script
 <script>
@@ -506,7 +611,7 @@ Associated files:
         }
 
         // Method to update the selected cards after opening a folder.
-        for (const folderHeader of document.querySelectorAll('.year-folder-header')) {
+        for (const folderHeader of document.querySelectorAll('.scholars-page > .year-folders-stack .year-folder-header')) {
             folderHeader.addEventListener('click', function (event) {
                 let scholarYear = folderHeader.getAttribute('data-year-header')
 
@@ -518,7 +623,7 @@ Associated files:
         }
 
         // Initialize event listeners for all scholar year folders.
-        for (const folderCheckbox of document.querySelectorAll('.year-folder-checkbox')) {
+        for (const folderCheckbox of document.querySelectorAll('.scholars-page > .year-folders-stack .year-folder-checkbox')) {
             folderCheckbox.addEventListener('click', function (event) {
                 event.stopPropagation();
                 console.log('Scholar Year Folder Checkbox pressed.')
@@ -532,8 +637,7 @@ Associated files:
             console.error('Unable to find the print button.', printScholarBtn);
         else {
             printScholarBtn.addEventListener('click', function (event) {
-                $wire.printScholars(getCompressedScholarsSelected());
-                deselectAll();
+                openBatchExportModal(BATCH_EXPORT_MODE.PRINT);
             })
         }
 
@@ -542,7 +646,7 @@ Associated files:
             console.error('Unable to find the download button.', downloadScholarBtn);
         else {
             downloadScholarBtn.addEventListener('click', function (event) {
-                $wire.downloadScholars(getCompressedScholarsSelected());
+                openBatchExportModal(BATCH_EXPORT_MODE.DOWNLOAD);
             })
         }
 
@@ -568,7 +672,7 @@ Associated files:
                 // 2. Trigger SweetAlert2
                 Swal.fire({
                     title: `Are you sure to delete ${scholarArray.length} ${(scholarArray.length > 1) ? "scholars" : "scholar"}?`,
-                    html: 'The scholar has <strong style="color: #e3342f; font-size: 1.2em; text-decoration: underline;">' + numOfFiles + ' files</strong> linked to them. By deleting this scholar, all associated files will also be deleted.',
+                    html: 'The ' + ((scholarArray.length > 1) ? "scholars" : "scholar") + ' has <strong style="color: #e3342f; font-size: 1.2em; text-decoration: underline;">' + numOfFiles + ' files</strong> linked to them. By deleting ' + ((scholarArray.length > 1) ? "these scholars" : "this scholar") + ', all associated files will also be deleted.',
                     icon: 'warning',
                     draggable: true,
                     showCancelButton: true,
@@ -619,5 +723,735 @@ Associated files:
 
         return true;
     }
+
+    // ==============================================
+    // GROUP PRINT / DOWNLOAD MODAL (UI + PROGRESS BAR)
+    // ==============================================
+    const BATCH_EXPORT_MODE = Object.freeze({
+        PRINT: 'PRINT',
+        DOWNLOAD: 'DOWNLOAD',
+    });
+
+    const batchExportState = {
+        mode: BATCH_EXPORT_MODE.DOWNLOAD,
+        scholarIds: [],
+        availableTypes: [],
+        docsOpen: true,
+        isBusy: false,
+        hideTimer: null,
+        listenersInitialized: false,
+    };
+
+    function getBatchExportElements() {
+        return {
+            modal: document.getElementById('batchExportModal'),
+            backdrop: document.getElementById('batchExportBackdrop'),
+            backBtn: document.getElementById('batchExportBackBtn'),
+            closeBtn: document.getElementById('batchExportCloseBtn'),
+            title: document.getElementById('batchExportTitle'),
+            subtitle: document.getElementById('batchExportSubtitle'),
+            allHeader: document.getElementById('batchExportAllHeader'),
+            allCheckbox: document.getElementById('batchExportAllCheckbox'),
+            infoHeader: document.getElementById('batchExportInfoHeader'),
+            infoCheckbox: document.getElementById('batchExportInfoCheckbox'),
+            docsHeader: document.getElementById('batchExportDocsHeader'),
+            docsCheckbox: document.getElementById('batchExportDocsCheckbox'),
+            docsChevron: document.getElementById('batchExportDocsChevron'),
+            docsBody: document.getElementById('batchExportDocsBody'),
+            typesLoading: document.getElementById('batchExportTypesLoading'),
+            typesEmpty: document.getElementById('batchExportTypesEmpty'),
+            typesGrid: document.getElementById('batchExportFileTypesGrid'),
+            actionBtn: document.getElementById('batchExportActionBtn'),
+            progressContainer: document.getElementById('batchExportProgressContainer'),
+            progressLabel: document.getElementById('batchExportProgressLabel'),
+            progressPercent: document.getElementById('batchExportProgressPercent'),
+            progressTrack: document.getElementById('batchExportProgressTrack'),
+            progressFill: document.getElementById('batchExportProgressFill'),
+        };
+    }
+
+    function updateBatchExportProgress(percent, label) {
+        const {
+            progressContainer,
+            progressLabel,
+            progressPercent,
+            progressTrack,
+            progressFill,
+        } = getBatchExportElements();
+
+        if (!progressContainer || !progressFill) return;
+
+        const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
+        const roundedPercent = Math.round(safePercent);
+
+        if (progressLabel && typeof label === 'string') {
+            progressLabel.textContent = label;
+        }
+        if (progressPercent) {
+            progressPercent.textContent = `${roundedPercent}%`;
+        }
+        if (progressTrack) {
+            progressTrack.setAttribute('aria-valuenow', String(roundedPercent));
+        }
+        progressFill.style.width = `${safePercent.toFixed(2)}%`;
+    }
+
+    function showBatchExportProgress(initialPercent = 0, initialLabel = 'Preparing...') {
+        if (batchExportState.hideTimer) {
+            clearTimeout(batchExportState.hideTimer);
+            batchExportState.hideTimer = null;
+        }
+
+        const { progressContainer } = getBatchExportElements();
+        if (!progressContainer) return;
+
+        progressContainer.classList.remove('progressBar--error');
+        progressContainer.hidden = false;
+        updateBatchExportProgress(initialPercent, initialLabel);
+        progressContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function failBatchExportProgress(label = 'Error encountered.') {
+        if (batchExportState.hideTimer) {
+            clearTimeout(batchExportState.hideTimer);
+            batchExportState.hideTimer = null;
+        }
+
+        const { progressContainer, progressLabel } = getBatchExportElements();
+        if (!progressContainer) return;
+
+        progressContainer.hidden = false;
+        progressContainer.classList.add('progressBar--error');
+
+        if (progressLabel && typeof label === 'string') {
+            progressLabel.textContent = label;
+        }
+    }
+
+    function hideBatchExportProgress(delayMs = 0) {
+        if (batchExportState.hideTimer) {
+            clearTimeout(batchExportState.hideTimer);
+            batchExportState.hideTimer = null;
+        }
+
+        const resetAndHide = () => {
+            const { progressContainer } = getBatchExportElements();
+            if (!progressContainer) return;
+            progressContainer.hidden = true;
+            progressContainer.classList.remove('progressBar--error');
+            updateBatchExportProgress(0, 'Preparing...');
+        };
+
+        if (delayMs > 0) {
+            batchExportState.hideTimer = setTimeout(() => {
+                batchExportState.hideTimer = null;
+                resetAndHide();
+            }, delayMs);
+            return;
+        }
+
+        resetAndHide();
+    }
+
+    function setBatchExportButtonBusy(isBusy) {
+        batchExportState.isBusy = isBusy;
+        const { actionBtn } = getBatchExportElements();
+        if (!actionBtn) return;
+
+        actionBtn.disabled = isBusy;
+        actionBtn.style.opacity = isBusy ? '0.65' : '';
+        actionBtn.style.pointerEvents = isBusy ? 'none' : '';
+
+        if (isBusy) {
+            const busyText = batchExportState.mode === BATCH_EXPORT_MODE.PRINT ? 'Preparing...' : 'Compiling...';
+            actionBtn.innerHTML = `<i class="ph ph-spinner-gap ph-spin fs-5"></i><span>${busyText}</span>`;
+            return;
+        }
+
+        if (batchExportState.mode === BATCH_EXPORT_MODE.PRINT) {
+            actionBtn.innerHTML = '<i class="ph ph-printer fs-5"></i><span>Print</span>';
+        } else {
+            actionBtn.innerHTML = '<i class="ph ph-download-simple fs-5"></i><span>Download</span>';
+        }
+    }
+
+    function setBatchExportDocsOpen(isOpen) {
+        batchExportState.docsOpen = isOpen;
+        const { docsHeader, docsChevron, docsBody } = getBatchExportElements();
+
+        if (docsBody) docsBody.hidden = !isOpen;
+        if (docsHeader) docsHeader.classList.toggle('year-folder-header--expanded', isOpen);
+        if (docsChevron) docsChevron.classList.toggle('download-folder-chevron--open', isOpen);
+    }
+
+    function syncBatchExportParentCheckboxes() {
+        const {
+            allHeader,
+            allCheckbox,
+            infoHeader,
+            infoCheckbox,
+            docsHeader,
+            docsCheckbox,
+            typesGrid,
+        } = getBatchExportElements();
+
+        const infoSelected = infoCheckbox?.checked ?? false;
+        if (infoHeader) infoHeader.classList.toggle('year-folder-header--selected', infoSelected);
+
+        const typeCards = typesGrid ? Array.from(typesGrid.querySelectorAll('.download-type-card')) : [];
+        const allTypesSelected = typeCards.length > 0 && typeCards.every(
+            (card) => card.classList.contains('download-type-card--selected')
+        );
+
+        if (docsCheckbox) docsCheckbox.checked = allTypesSelected;
+        if (docsHeader) docsHeader.classList.toggle('year-folder-header--selected', allTypesSelected);
+
+        const allSelected = typeCards.length > 0
+            ? (infoSelected && allTypesSelected)
+            : infoSelected;
+
+        if (allCheckbox) allCheckbox.checked = allSelected;
+        if (allHeader) allHeader.classList.toggle('year-folder-header--selected', allSelected);
+    }
+
+    function setBatchExportInformation(shouldSelect) {
+        const { infoCheckbox } = getBatchExportElements();
+        if (infoCheckbox) infoCheckbox.checked = Boolean(shouldSelect);
+        syncBatchExportParentCheckboxes();
+    }
+
+    function setBatchExportScholarlyDocs(shouldSelect) {
+        const { typesGrid } = getBatchExportElements();
+        const select = Boolean(shouldSelect);
+
+        if (typesGrid) {
+            typesGrid.querySelectorAll('.download-type-card').forEach((card) => {
+                card.classList.toggle('download-type-card--selected', select);
+                const checkbox = card.querySelector('.download-type-checkbox');
+                if (checkbox) checkbox.checked = select;
+            });
+        }
+
+        syncBatchExportParentCheckboxes();
+    }
+
+    function setBatchExportAll(shouldSelect) {
+        const select = Boolean(shouldSelect);
+        setBatchExportInformation(select);
+        setBatchExportScholarlyDocs(select);
+    }
+
+    function renderBatchExportFileTypes(fileTypes) {
+        const { typesGrid, typesEmpty } = getBatchExportElements();
+        if (!typesGrid || !typesEmpty) return;
+
+        typesGrid.innerHTML = '';
+        batchExportState.availableTypes = Array.isArray(fileTypes) ? fileTypes : [];
+
+        if (batchExportState.availableTypes.length === 0) {
+            typesEmpty.hidden = false;
+            syncBatchExportParentCheckboxes();
+            return;
+        }
+
+        typesEmpty.hidden = true;
+
+        batchExportState.availableTypes.forEach((typeName) => {
+            const card = document.createElement('div');
+            card.className = 'scholar-grid-card download-type-card batch-export-type-card';
+            card.dataset.fileType = typeName;
+
+            const header = document.createElement('div');
+            header.className = 'download-type-card__header';
+
+            const left = document.createElement('div');
+            left.className = 'download-type-card__left';
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.className = 'year-folder-checkbox download-type-checkbox';
+            checkbox.dataset.fileType = typeName;
+            checkbox.addEventListener('click', (event) => event.stopPropagation());
+            checkbox.addEventListener('change', () => {
+                card.classList.toggle('download-type-card--selected', checkbox.checked);
+                syncBatchExportParentCheckboxes();
+            });
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'download-type-card__title';
+            titleSpan.textContent = typeName;
+
+            left.appendChild(checkbox);
+            left.appendChild(titleSpan);
+            header.appendChild(left);
+            card.appendChild(header);
+
+            card.addEventListener('click', () => {
+                const nextState = !card.classList.contains('download-type-card--selected');
+                card.classList.toggle('download-type-card--selected', nextState);
+                checkbox.checked = nextState;
+                syncBatchExportParentCheckboxes();
+            });
+
+            typesGrid.appendChild(card);
+        });
+
+        syncBatchExportParentCheckboxes();
+    }
+
+    function getBatchExportSelectionPayload() {
+        const { allCheckbox, infoCheckbox, typesGrid } = getBatchExportElements();
+        const selectedFileTypes = typesGrid
+            ? Array.from(typesGrid.querySelectorAll('.download-type-card--selected'))
+                .map((card) => card.dataset.fileType)
+                .filter(Boolean)
+            : [];
+
+        return {
+            mode: batchExportState.mode,
+            scholarIds: [...batchExportState.scholarIds],
+            allSelected: allCheckbox?.checked ?? false,
+            includeInformation: infoCheckbox?.checked ?? false,
+            fileTypes: selectedFileTypes,
+        };
+    }
+
+    function initBatchExportModalListeners() {
+        if (batchExportState.listenersInitialized) return;
+        const els = getBatchExportElements();
+        if (!els.modal) return;
+
+        els.backBtn?.addEventListener('click', closeBatchExportModal);
+        els.closeBtn?.addEventListener('click', closeBatchExportModal);
+        els.backdrop?.addEventListener('click', closeBatchExportModal);
+
+        els.allCheckbox?.addEventListener('change', (event) => {
+            setBatchExportAll(event.target.checked);
+        });
+
+        els.infoCheckbox?.addEventListener('change', (event) => {
+            setBatchExportInformation(event.target.checked);
+        });
+
+        els.docsHeader?.addEventListener('click', () => {
+            setBatchExportDocsOpen(!batchExportState.docsOpen);
+        });
+
+        els.docsCheckbox?.addEventListener('click', (event) => event.stopPropagation());
+        els.docsCheckbox?.addEventListener('change', (event) => {
+            setBatchExportScholarlyDocs(event.target.checked);
+        });
+
+        els.actionBtn?.addEventListener('click', handleBatchExportAction);
+
+        document.addEventListener('keydown', (event) => {
+            const { modal } = getBatchExportElements();
+            if (event.key === 'Escape' && modal && !modal.hidden && !batchExportState.isBusy) {
+                closeBatchExportModal();
+            }
+        });
+
+        batchExportState.listenersInitialized = true;
+    }
+
+    async function openBatchExportModal(mode = BATCH_EXPORT_MODE.DOWNLOAD) {
+        initBatchExportModalListeners();
+
+        const scholarIds = getCompressedScholarsSelected();
+        if (!scholarIds.length) {
+            return;
+        }
+
+        const {
+            modal,
+            title,
+            subtitle,
+            typesLoading,
+            typesEmpty,
+            typesGrid,
+        } = getBatchExportElements();
+
+        if (!modal) return;
+
+        batchExportState.mode = mode === BATCH_EXPORT_MODE.PRINT
+            ? BATCH_EXPORT_MODE.PRINT
+            : BATCH_EXPORT_MODE.DOWNLOAD;
+        batchExportState.scholarIds = scholarIds;
+
+        hideBatchExportProgress();
+        setBatchExportButtonBusy(false);
+        setBatchExportAll(false);
+        setBatchExportDocsOpen(true);
+
+        if (title) {
+            title.textContent = batchExportState.mode === BATCH_EXPORT_MODE.PRINT
+                ? 'Print Scholarly Documents'
+                : 'Download Scholarly Documents';
+        }
+        if (subtitle) {
+            subtitle.textContent = `${scholarIds.length} ${scholarIds.length === 1 ? 'scholar' : 'scholars'} selected`;
+        }
+
+        if (typesGrid) typesGrid.innerHTML = '';
+        if (typesEmpty) typesEmpty.hidden = true;
+        if (typesLoading) typesLoading.hidden = false;
+
+        modal.hidden = false;
+
+        try {
+            const fileTypes = await $wire.getAvailableFileTypes(scholarIds);
+            renderBatchExportFileTypes(fileTypes);
+        } catch (error) {
+            console.error('[BatchExport] Failed to load available file types:', error);
+            renderBatchExportFileTypes([]);
+        } finally {
+            if (typesLoading) typesLoading.hidden = true;
+        }
+    }
+
+    function closeBatchExportModal() {
+        if (batchExportState.isBusy) return;
+        const { modal } = getBatchExportElements();
+        if (!modal) return;
+
+        modal.hidden = true;
+        hideBatchExportProgress();
+    }
+
+    function loadBatchCompiledImage(src) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = (err) => reject(err);
+            img.src = src;
+        });
+    }
+
+    function compressBatchCompiledImage(img, quality = 1, maxWidth = 2480) {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        return canvas.toDataURL('image/jpeg', quality);
+    }
+
+    async function appendBatchImagePageToPdf(doc, imgData, jsPDF) {
+        const imgObj = await loadBatchCompiledImage(imgData);
+        const compressedImgData = compressBatchCompiledImage(imgObj, 1);
+
+        const isLandscape = imgObj.width > imgObj.height;
+        const orientation = isLandscape ? 'landscape' : 'portrait';
+        const pageWidth = isLandscape ? 297 : 210;
+        const pageHeight = isLandscape ? 210 : 297;
+
+        if (!doc) {
+            doc = new jsPDF({
+                orientation: orientation,
+                unit: 'mm',
+                format: 'a4',
+            });
+        } else {
+            doc.addPage('a4', orientation);
+        }
+
+        const imgWidth = pageWidth;
+        let imgHeight = (imgObj.height * imgWidth) / imgObj.width;
+
+        if (imgHeight > pageHeight) {
+            imgHeight = pageHeight;
+        }
+
+        const x = (pageWidth - imgWidth) / 2;
+        const y = (pageHeight - imgHeight) / 2;
+
+        doc.addImage(compressedImgData, 'JPEG', x, y, imgWidth, imgHeight, undefined, 'NONE');
+
+        return doc;
+    }
+
+    async function mergeBatchScholarFiles(scholar_files) {
+        const jsPDF = window.jspdf?.jsPDF;
+        if (!jsPDF) {
+            throw new Error('The jsPDF library failed to load.');
+        }
+
+        if (typeof window.pdfjsLib !== 'undefined') {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        let doc = null;
+        const MERGE_START_PERCENT = 20;
+        const MERGE_TOTAL_PERCENT = 80;
+        const perScholarPercent = MERGE_TOTAL_PERCENT / scholar_files.length;
+        let currentPercent = MERGE_START_PERCENT;
+
+        for (let scholarIdx = 0; scholarIdx < scholar_files.length; scholarIdx++) {
+            const scholarEntry = scholar_files[scholarIdx];
+            const scholarName = scholarEntry.scholar_name || `Scholar #${scholarEntry.scholar_id}`;
+            const fileGroups = scholarEntry.file_groups || {};
+            const groupEntries = Object.entries(fileGroups);
+
+            const totalScholarFiles = groupEntries.reduce(
+                (sum, [, files]) => sum + (Array.isArray(files) ? files.length : 0),
+                0
+            );
+
+            if (totalScholarFiles === 0) {
+                currentPercent += perScholarPercent;
+                updateBatchExportProgress(Math.min(currentPercent, 100), `Skipped ${scholarName} (no files)`);
+                continue;
+            }
+
+            const perFilePercent = perScholarPercent / totalScholarFiles;
+
+            for (const [groupName, files] of groupEntries) {
+                const groupFiles = Array.isArray(files) ? files : [];
+
+                for (const file of groupFiles) {
+                    const url = file?.secure_stream_url;
+                    if (!url) continue;
+
+                    const response = await fetch(url, { credentials: 'same-origin' });
+                    if (!response.ok) {
+                        throw new Error(`Failed to fetch file (${response.status}): ${url}`);
+                    }
+
+                    const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
+                    const arrayBuffer = await response.arrayBuffer();
+
+                    if (contentType.startsWith('image/')) {
+                        const imgBlob = new Blob([arrayBuffer], { type: contentType });
+                        const imgObjectUrl = URL.createObjectURL(imgBlob);
+                        try {
+                            doc = await appendBatchImagePageToPdf(doc, imgObjectUrl, jsPDF);
+                        } finally {
+                            URL.revokeObjectURL(imgObjectUrl);
+                        }
+                        continue;
+                    }
+
+                    if (!window.pdfjsLib) {
+                        throw new Error('The PDF.js library failed to load.');
+                    }
+
+                    const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                        const page = await pdf.getPage(pageNum);
+                        const viewport = page.getViewport({ scale: 2.0 });
+
+                        const canvas = document.createElement('canvas');
+                        const context = canvas.getContext('2d');
+                        canvas.height = viewport.height;
+                        canvas.width = viewport.width;
+
+                        await page.render({ canvasContext: context, viewport: viewport }).promise;
+                        const imgData = canvas.toDataURL('image/jpeg', 0.90);
+
+                        doc = await appendBatchImagePageToPdf(doc, imgData, jsPDF);
+                    }
+                }
+
+                // Increment progress bar after completing each file group within the scholar
+                currentPercent += perFilePercent * groupFiles.length;
+                updateBatchExportProgress(
+                    Math.min(currentPercent, 100),
+                    `Compiled ${groupName} (${scholarName})`
+                );
+            }
+        }
+
+        if (!doc) {
+            throw new Error('No pages could be compiled into the PDF.');
+        }
+
+        const mergedBlob = doc.output('blob');
+        updateBatchExportProgress(100, 'Ready to print');
+
+        const blobUrl = URL.createObjectURL(mergedBlob);
+        let printIframe = document.getElementById('batchExportPrintIframe');
+        if (!printIframe) {
+            printIframe = document.createElement('iframe');
+            printIframe.id = 'batchExportPrintIframe';
+            printIframe.style.display = 'none';
+            document.body.appendChild(printIframe);
+        }
+
+        if (printIframe.dataset.blobUrl) {
+            URL.revokeObjectURL(printIframe.dataset.blobUrl);
+        }
+        printIframe.dataset.blobUrl = blobUrl;
+
+        printIframe.onload = () => {
+            setTimeout(() => {
+                printIframe.contentWindow.focus();
+                printIframe.contentWindow.print();
+            }, 150);
+        };
+        printIframe.src = blobUrl;
+
+        return mergedBlob;
+    }
+
+    async function handleBatchExportAction() {
+        const payload = getBatchExportSelectionPayload();
+
+        if (!payload.allSelected && !payload.includeInformation && payload.fileTypes.length === 0) {
+            Swal.fire({
+                title: 'No Files Selected',
+                text: 'Please pick "Select All Documents", "Information Sheet", or at least one file type first.',
+                icon: 'info',
+                confirmButtonText: 'Okay',
+            });
+            return;
+        }
+
+        if (payload.mode !== BATCH_EXPORT_MODE.PRINT) {
+            const scholarIds = [...payload.scholarIds]
+                .map(Number)
+                .filter((id) => !Number.isNaN(id) && id > 0);
+
+            const exportId = crypto.randomUUID();
+            const userId = @json(auth()->id());
+            const channelName = `scholar-exports.${userId}.${exportId}`;
+
+            setBatchExportButtonBusy(true);
+            showBatchExportProgress(0, 'Compiling documents to download...');
+
+            try {
+                await new Promise((resolve, reject) => {
+                    window.Echo.private(channelName)
+                        .listen('.export.progress', (state) => {
+                            updateBatchExportProgress(state.percent, state.label);
+
+                            if (state.status === 'ready') {
+                                window.Echo.leave(channelName);
+                                hideBatchExportProgress(1200);
+                            } else if (state.status === 'failed') {
+                                window.Echo.leave(channelName);
+                                failBatchExportProgress(state.label || 'Error encountered.');
+                            }
+                        })
+                        .subscribed(resolve)
+                        .error((err) => reject(err));
+                });
+
+                const result = await $wire.downloadScholars(
+                    exportId,
+                    scholarIds,
+                    payload.fileTypes,
+                    payload.includeInformation,
+                    payload.allSelected
+                );
+
+                if (result?.error) {
+                    throw new Error(result.error);
+                }
+
+                if (!result?.download_url) {
+                    throw new Error('Failed to generate a signed download URL.');
+                }
+
+                console.log(result.download_url);
+
+                // Trigger native browser download from the signed streaming route (avoids Livewire AJAX RAM bloat)
+                const downloadLink = document.createElement('a');
+                downloadLink.href = result.download_url;
+                downloadLink.download = 'Scholar_Information.zip';
+                downloadLink.style.display = 'none';
+                document.body.appendChild(downloadLink);
+                downloadLink.click();
+                downloadLink.remove();
+
+                await $wire.writeAudit(
+                    'downloaded',
+                    scholarIds,
+                    payload.fileTypes,
+                    payload.includeInformation,
+                    payload.allSelected
+                );
+
+                hideBatchExportProgress(1200);
+            } catch (error) {
+                console.error('[BatchExport] ZIP download failed:', error);
+                failBatchExportProgress('Error encountered.');
+                Swal.fire({
+                    title: 'Download Failed',
+                    text: error.message || 'An error occurred while creating the ZIP archive.',
+                    icon: 'error',
+                    confirmButtonText: 'Close',
+                });
+                window.Echo.leave(channelName);
+            } finally {
+                setBatchExportButtonBusy(false);
+            }
+            return;
+        }
+
+        const sortedScholarIds = [...payload.scholarIds]
+            .map(Number)
+            .filter((id) => !Number.isNaN(id) && id > 0)
+            .sort((a, b) => b - a);
+
+        setBatchExportButtonBusy(true);
+        showBatchExportProgress(0, 'Querying selected scholar documents...');
+
+        try {
+            const scholar_files = await $wire.getBatchScholarFiles(
+                sortedScholarIds,
+                payload.fileTypes,
+                payload.includeInformation,
+                payload.allSelected
+            );
+
+            if (!Array.isArray(scholar_files) || scholar_files.length === 0) {
+                hideBatchExportProgress();
+                Swal.fire({
+                    title: 'Nothing to Export',
+                    text: 'No streamable documents were found for the selected scholars.',
+                    icon: 'warning',
+                    confirmButtonText: 'Okay',
+                });
+                return;
+            }
+
+            updateBatchExportProgress(20, 'Compiling PDF pages...');
+            await mergeBatchScholarFiles(scholar_files);
+            await $wire.writeAudit(
+                'printed',
+                sortedScholarIds,
+                payload.fileTypes,
+                payload.includeInformation,
+                payload.allSelected
+            );
+            hideBatchExportProgress(2500);
+        } catch (error) {
+            failBatchExportProgress('Error encountered.');
+            console.error('[BatchExport] Print pipeline failed:', error);
+            Swal.fire({
+                title: 'Export Failed',
+                text: error.message || 'An error occurred while preparing the compiled PDF.',
+                icon: 'error',
+                confirmButtonText: 'Close',
+            });
+        } finally {
+            setBatchExportButtonBusy(false);
+        }
+    }
+
+    initBatchExportModalListeners();
 </script>
 @endscript

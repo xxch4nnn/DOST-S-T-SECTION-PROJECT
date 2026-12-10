@@ -6,6 +6,8 @@ use App\Models\Document;
 use App\Models\File;
 use App\Models\Scholar;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -110,5 +112,61 @@ class DocumentController extends Controller
         session_write_close();
 
         return $scholar->streamInfoSheet();
+    }
+
+    /**
+     * Stream a pre-compiled batch scholar ZIP export in chunks and delete it after sending.
+     */
+    public function downloadBatchExport(Request $request, string $exportId): StreamedResponse
+    {
+        session_write_close();
+
+        if ((int) $request->query('user') !== (int) Auth::id()) {
+            abort(403, 'Unauthorized export download request.');
+        }
+
+        $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
+        $relativePath = "temp/Scholar_Information_{$safeExportId}.zip";
+
+        if ($safeExportId === '' || !Storage::disk('local')->exists($relativePath)) {
+            abort(404, 'Export archive not found or has already expired.');
+        }
+
+        $absolutePath = Storage::disk('local')->path($relativePath);
+        $fileSize = file_exists($absolutePath) ? filesize($absolutePath) : false;
+
+        $headers = [
+            'Content-Type' => 'application/zip',
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+        ];
+        if ($fileSize !== false) {
+            $headers['Content-Length'] = (string) $fileSize;
+        }
+
+        return response()->streamDownload(function () use ($absolutePath): void {
+            ignore_user_abort(true);
+
+            while (ob_get_level() > 0) {
+                ob_end_flush();
+            }
+
+            $handle = fopen($absolutePath, 'rb');
+            if ($handle === false) {
+                return;
+            }
+
+            try {
+                while (!feof($handle)) {
+                    if (connection_aborted() !== 0) {
+                        break;
+                    }
+                    echo fread($handle, 1024 * 1024);
+                    flush();
+                }
+            } finally {
+                fclose($handle);
+                @unlink($absolutePath);
+            }
+        }, 'Scholar_Information.zip', $headers);
     }
 }

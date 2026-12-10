@@ -68,4 +68,32 @@ class AuditLog extends Model
 
         AuditLog::writeAudit($action, $scholar, null, $after_payload);
     }
+
+    public static function recordBatchDocumentAccess(
+        string $action, // 'downloaded' | 'printed'
+        array $selectedIds,
+        array $fileTypesIncluded,
+        string $deliveryMode = 'batch'
+    ): void {
+        $userId = Auth::id();
+        if (! $userId) {
+            return;
+        }
+
+        $after_payload = [
+            'delivery_mode' => $deliveryMode,
+            'selected_ids' => array_values(array_map('intval', $selectedIds)),
+            'file_types_included' => array_values(array_map('strval', $fileTypesIncluded)),
+        ];
+
+        AuditLog::query()->create([
+            'user_id' => $userId,
+            'action' => (string) str($action)->lower(),
+            'record_type' => Scholar::class,
+            'record_id' => null,
+            'before_payload' => null,
+            'after_payload' => $after_payload,
+            'ip_address' => request()->ip() ?? '127.0.0.1',
+        ]);
+    }
 }
