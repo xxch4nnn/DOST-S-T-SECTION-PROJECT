@@ -86,10 +86,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/documents/{document}/download', [DocumentController::class, 'download'])
         ->name('documents.download');
 
-    Route::get('/scholars/exports/{exportId}/download', [DocumentController::class, 'downloadBatchExport'])
+    Route::get('/scholars/exports/{exportId}/multiple-download', [DocumentController::class, 'downloadBatchMultipleExport'])
         ->where('exportId', '[A-Za-z0-9_-]+')
         ->middleware('signed')
-        ->name('scholars.exports.download');
+        ->name('scholars.exports.multiple.download');
+    
+    Route::get('/scholars/exports/{exportId}/single-download', [DocumentController::class, 'downloadBatchSingleExport'])
+        ->where('exportId', '[A-Za-z0-9_-]+')
+        ->middleware('signed')
+        ->name('scholars.exports.single.download');
 
     Route::delete('/documents/{document}/delete', [DocumentController::class, 'delete'])
         ->name('documents.delete');

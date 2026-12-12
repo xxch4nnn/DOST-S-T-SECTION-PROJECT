@@ -120,9 +120,15 @@ class Scholar extends Model
      */
     private function hasUploadedInfoSheet(): bool
     {
+        if (array_key_exists('has_uploaded_info_sheet', $this->attributes)) {
+            return (bool) $this->attributes['has_uploaded_info_sheet'];
+        }
+
+        $infoSheetTypeId = \App\Models\FileType::where('name', 'Information Sheet')->value('id') ?? 3;
+
         return $this->documents()
-            ->whereHas('currentVersion', function ($query) {
-                $query->where('file_type_id', 3)
+            ->whereHas('currentVersion', function ($query) use ($infoSheetTypeId) {
+                $query->where('file_type_id', $infoSheetTypeId)
                     ->orWhereHas('fileType', fn ($q) => $q->where('name', 'Information Sheet'));
             })
             ->exists();
@@ -652,7 +658,7 @@ class Scholar extends Model
                     $totalFiles += 1;
             }
         }
-        
+
         $startPercent = 10;
         $incrementPercent = (int) round(90 / $totalFiles);
         $currentPercent = $startPercent;
@@ -660,7 +666,7 @@ class Scholar extends Model
         
         $zip = new ZipArchive();
         $starting_name = $this->last_name . '_' . $this->first_name;
-        $zipFileName = $starting_name . '.zip';
+        $zipFileName = $starting_name . '_' . $exportId . '.zip';
 
         // Create a temporary folder for the ZIP File.
         if (!Storage::disk('local')->exists('temp')) {
@@ -673,6 +679,23 @@ class Scholar extends Model
         if ($openResult !== true) {
             throw new \RuntimeException('Failed to open ZIP archive. Error code: ' . $openResult);
         }
+
+        $infoSheetTypeId = \App\Models\FileType::where('name', 'Information Sheet')->value('id') ?? 3;
+        $this->loadMissing([
+                'scholarship',
+                'scholarshipType',
+                'school',
+                'course',
+                'region',
+                'province',
+                'municipality',
+                'barangay',
+                'clearanceStatus'
+            ])
+            ->withExists(['documents as has_uploaded_info_sheet' => function ($query) use ($infoSheetTypeId) {
+                $query->where('documentable_type', Scholar::class)
+                    ->whereHas('currentVersion', fn ($q) => $q->where('file_type_id', $infoSheetTypeId));
+            }]);
 
         if ($includeInformation) {
             $zip->addFromString($starting_name . '.json', $this->getScholarProfileAsJSON());
@@ -717,10 +740,8 @@ class Scholar extends Model
         return $zipPath;
     }
     
-    public static function downloadAllScholarsDocuments(string $exportId, array $scholarIds): string
+    public static function downloadAllScholarsDocuments(string $exportId, array $scholarIds, int $userId): string
     {
-        $userId = Auth::id();
-
         $scholarIds = array_values(array_unique(array_filter(array_map(
             fn ($id): string => trim((string) $id),
             $scholarIds
@@ -730,7 +751,23 @@ class Scholar extends Model
             throw new \RuntimeException('No scholars selected for download.');
         }
 
+        $infoSheetTypeId = \App\Models\FileType::where('name', 'Information Sheet')->value('id') ?? 3;
         $selectedScholars = Scholar::whereIn('id', $scholarIds)
+            ->with([
+                'scholarship',
+                'scholarshipType',
+                'school',
+                'course',
+                'region',
+                'province',
+                'municipality',
+                'barangay',
+                'clearanceStatus',
+            ])
+            ->withExists(['documents as has_uploaded_info_sheet' => function ($query) use ($infoSheetTypeId) {
+                $query->where('documentable_type', Scholar::class)
+                    ->whereHas('currentVersion', fn ($q) => $q->where('file_type_id', $infoSheetTypeId));
+            }])
             ->orderBy('last_name', 'asc')
             ->get()
             ->groupBy(function ($scholar) {
@@ -862,6 +899,17 @@ class Scholar extends Model
         }
 
         $selectedScholars = Scholar::whereIn('id', $scholarIds)
+            ->with([
+                'scholarship',
+                'scholarshipType',
+                'school',
+                'course',
+                'region',
+                'province',
+                'municipality',
+                'barangay',
+                'clearanceStatus',
+            ])
             ->orderBy('last_name', 'asc')
             ->get()
             ->groupBy(function ($scholar) {
@@ -978,72 +1026,6 @@ class Scholar extends Model
             'Download ready!',
             'ready'
         );
-
-        return $zipPath;
-    }
-
-    public static function downloadScholars(array $scholarIds){
-        $selectedScholars = Scholar::whereIn('id', $scholarIds)
-            ->orderBy('last_name', 'asc')
-            ->get()
-            ->groupBy(function ($scholar) {
-            return (string) ($scholar->year_of_award ?? 'Unknown');
-        });
-
-        // Prepares the ZIP File name & path
-        $zip = new ZipArchive();
-        $zipFileName = "Scholar_Information.zip";
-
-        // Create a temporary folder for the ZIP File.
-        if (!Storage::disk('local')->exists('temp')) {
-            Storage::disk('local')->makeDirectory('temp');
-        }
-
-        // Creates the temporary path for the zip file
-        $zipPath = Storage::disk('local')->path('temp/' . $zipFileName);
-        $result = ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === TRUE);
-        if (!$result) {
-            throw new \Exception("Failed to open ZIP archive. Error code: " . $result);
-        }
-
-        foreach ($selectedScholars as $year => $scholars){
-            foreach($scholars as $scholar){
-                $groupedDocuments = $scholar->getScholarGroupedDocumentsForDownloading();
-
-                // Define the year and scholar naming convention
-                $year = $scholar->year_of_award ?? 'Unknown_Year';
-                $starting_name = $scholar->last_name . '_' . $scholar->first_name;
-
-                // Define the internal path prefix inside the zip
-                $internalFolderPrefix = $year . '/' . $starting_name . '/';
-
-                $scholarJSON = $scholar->getScholarProfileAsJSON();
-                $scholarTXT = $scholar->getScholarProfileAsTXT();
-
-                $zip->addFromString($internalFolderPrefix . $starting_name . '.json', $scholarJSON);
-                $zip->addFromString($internalFolderPrefix . $starting_name . '.txt', $scholarTXT);
-
-                // Add a temporary PDF Info Sheet if the scholar has no uploaded Information Sheet
-                $scholar->appendTemporaryInfoSheetToZip($zip, $internalFolderPrefix);
-
-                foreach ($groupedDocuments as $key => $value) {
-                    foreach ($value as $file) {
-                        if (Storage::disk('local')->exists($file['file_path'])) {
-                            $absolute_path = Storage::disk('local')->path($file['file_path']);
-                            $fileType = Str::replace(' ', '_', $file['file_type_name']);
-                            $fileName = Str::replace(' ', '_', $file['file_name']);
-
-                            $zip->addFile(
-                                $absolute_path, 
-                                $internalFolderPrefix . 'documents/' . $fileType . '/' . $fileName
-                            );
-                        }
-                    }
-                }
-            }
-        }
-
-        $zip->close();
 
         return $zipPath;
     }

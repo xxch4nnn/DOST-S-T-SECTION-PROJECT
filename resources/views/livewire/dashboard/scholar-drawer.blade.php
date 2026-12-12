@@ -8,6 +8,8 @@ use Livewire\Attributes\Renderless;
 use App\Models\AuditLog;
 use App\Models\Document;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\Auth;
 
 new class extends Component {
     public bool $isOpen = false;
@@ -342,9 +344,28 @@ new class extends Component {
                 );
             }
 
-            if ($zipPath) {
-                return response()->download($zipPath)->deleteFileAfterSend(true);
+            if ($zipPath && file_exists($zipPath)) {
+                $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
+                $signedUrl = URL::temporarySignedRoute(
+                    'scholars.exports.single.download',
+                    now()->addMinutes(10),
+                    [
+                        'exportId' => $safeExportId,
+                        'user' => Auth::id(),
+                        'fileName' => basename($zipPath),
+                    ]
+                );
+
+                return ['download_url' => $signedUrl];
             }
+
+            /**
+             * Example of a signed route: /scholars/exports/{exportId}/download?expires={expires}&user={userId}&signature={signature}
+             * 
+             * http://localhost:8000/scholars/exports/c0ed0de2-b3f3-4854-a149-a4ee730b5010/download?expires=1796914753&user=2&signature=5b0da91b448fb935d9ef5c0a77eff5b185a532ef6f4b24ee6f5f154155862e44
+             */
+
+            return ['error' => 'Failed to locate the generated ZIP archive.'];
         } catch (\Throwable $e) {
             $this->dispatch('swal:error', message: $e->getMessage());
             return [
@@ -1267,12 +1288,26 @@ new class extends Component {
 
             try {
                 const result = await $wire.downloadScholar(exportId, fileIndices, includeInformation, allSelected);
-                
-                if (result?.error)
+
+                if (result?.error) {
                     throw new Error(result.error);
-                
+                }
+
+                if (!result?.download_url) {
+                    throw new Error('Failed to generate a signed download URL.');
+                }
+
+                // Trigger native browser download from the signed streaming route
+                const downloadLink = document.createElement('a');
+                downloadLink.href = result.download_url;
+                downloadLink.style.display = 'none';
+                document.body.appendChild(downloadLink);
+                downloadLink.click();
+                downloadLink.remove();
+
                 $wire.writeAudit('downloaded', fileIndices, includeInformation, allSelected);
             } catch (error) {
+                failPrintProgress('Error encountered.');
                 console.error('[prepareUrl] ZIP download failed:', error);
                 Swal.fire({
                     title: 'Download Failed',
@@ -1280,7 +1315,6 @@ new class extends Component {
                     icon: 'error',
                     confirmButtonText: 'Close',
                 });
-                setTimeout(() => hidePrintProgress(), 1200);
                 window.Echo.leave(channelName);
             } finally {
                 setCompiledActionButtonsBusy(false);

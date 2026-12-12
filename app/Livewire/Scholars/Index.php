@@ -5,17 +5,13 @@ namespace App\Livewire\Scholars;
 use Illuminate\Support\Facades\Cache;
 use App\Models\AuditLog;
 use App\Models\ClearanceStatus;
-use App\Models\Course;
 use App\Models\Scholar;
 use App\Models\Scholarship;
 use App\Models\ScholarshipType;
-use App\Models\School;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Livewire\Component;
-use ZipArchive;
 use Livewire\Attributes\Renderless;
 
 class Index extends Component
@@ -53,7 +49,7 @@ class Index extends Component
 
         try {
             if ($selectAll === true) {
-                $zipPath = Scholar::downloadAllScholarsDocuments($exportId, $scholarIds);
+                $zipPath = Scholar::downloadAllScholarsDocuments($exportId, $scholarIds, Auth::id());
             } else {
                 // Prepare unique available file types for the selected scholars via getAvailableFileTypes()
                 $availableRows = Scholar::getAvailableFileTypes($scholarIds);
@@ -73,13 +69,14 @@ class Index extends Component
                     $resolvedFileTypes[] = 'Information Sheet';
                 }
 
+                // Refactor to receive a boolean value
                 $zipPath = Scholar::downloadSelectedScholarsDocuments($exportId, $scholarIds, $resolvedFileTypes);
             }
 
             if ($zipPath && file_exists($zipPath)) {
                 $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
                 $signedUrl = URL::temporarySignedRoute(
-                    'scholars.exports.download',
+                    'scholars.exports.multiple.download',
                     now()->addMinutes(10),
                     [
                         'exportId' => $safeExportId,
@@ -89,6 +86,12 @@ class Index extends Component
 
                 return ['download_url' => $signedUrl];
             }
+
+            /**
+             * Example of a signed route: /scholars/exports/{exportId}/download?expires={expires}&user={userId}&signature={signature}
+             * 
+             * http://localhost:8000/scholars/exports/c0ed0de2-b3f3-4854-a149-a4ee730b5010/download?expires=1796914753&user=2&signature=5b0da91b448fb935d9ef5c0a77eff5b185a532ef6f4b24ee6f5f154155862e44
+             */
 
             return ['error' => 'Failed to locate the generated ZIP archive.'];
         } catch (\Throwable $e) {

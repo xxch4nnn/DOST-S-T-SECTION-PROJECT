@@ -23,6 +23,8 @@ class ScholarExportProgressUpdated implements ShouldBroadcastNow
         public int $percent,
         public string $label,
         public string $status = 'processing', // 'processing' | 'ready' | 'failed'
+        public ?string $downloadUrl = null, 
+        public ?string $errorMessage = null,
     ) {}
 
     /**

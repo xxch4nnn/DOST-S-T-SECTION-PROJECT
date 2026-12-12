@@ -9,12 +9,16 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DocumentController extends Controller
 {
     use AuthorizesRequests;
+
+    public const int SINGLE_SCHOLAR_DOWNLOAD = 1;
+    public const int MULTIPLE_SCHOLAR_DOWNLOAD = 2;
 
     /**
      * Download the specified document (current version).
@@ -114,10 +118,7 @@ class DocumentController extends Controller
         return $scholar->streamInfoSheet();
     }
 
-    /**
-     * Stream a pre-compiled batch scholar ZIP export in chunks and delete it after sending.
-     */
-    public function downloadBatchExport(Request $request, string $exportId): StreamedResponse
+    public function downloadBatchSingleExport(Request $request, string $exportId): StreamedResponse
     {
         session_write_close();
 
@@ -126,7 +127,81 @@ class DocumentController extends Controller
         }
 
         $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
-        $relativePath = "temp/Scholar_Information_{$safeExportId}.zip";
+        $rawFileName = (string) $request->query('fileName', '');
+        $safeFileName = basename(str_replace('\\', '/', $rawFileName));
+
+        if (
+            $safeExportId === ''
+            || $safeFileName === ''
+            || $safeFileName !== $rawFileName
+            || str_contains($safeFileName, '..')
+            || !Str::contains($safeFileName, $safeExportId)
+        ) {
+            abort(403, 'Unable to find the name of the export file.');
+        }
+
+        $relativePath = $this->generateRelativePath($safeExportId, self::SINGLE_SCHOLAR_DOWNLOAD, $safeFileName);
+
+        if (!Storage::disk('local')->exists($relativePath)) {
+            abort(404, 'Export archive not found or has already expired.');
+        }
+
+        $absolutePath = Storage::disk('local')->path($relativePath);
+        $fileSize = file_exists($absolutePath) ? filesize($absolutePath) : false;
+
+        $downloadName = Str::finish(
+            Str::replace("_{$safeExportId}", '', pathinfo($safeFileName, PATHINFO_FILENAME)),
+            '.zip'
+        );
+
+        $headers = [
+            'Content-Type' => 'application/zip',
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+        ];
+        if ($fileSize !== false) {
+            $headers['Content-Length'] = (string) $fileSize;
+        }
+
+        return response()->streamDownload(function () use ($absolutePath): void {
+            ignore_user_abort(true);
+
+            while (ob_get_level() > 0) {
+                ob_end_flush();
+            }
+
+            $handle = fopen($absolutePath, 'rb');
+            if ($handle === false) {
+                return;
+            }
+
+            try {
+                while (!feof($handle)) {
+                    if (connection_aborted() !== 0) {
+                        break;
+                    }
+                    echo fread($handle, 1024 * 1024);
+                    flush();
+                }
+            } finally {
+                fclose($handle);
+                @unlink($absolutePath);
+            }
+        }, $downloadName, $headers);
+    }
+
+    /**
+     * Stream a pre-compiled batch scholar ZIP export in chunks and delete it after sending.
+     */
+    public function downloadBatchMultipleExport(Request $request, string $exportId): StreamedResponse
+    {
+        session_write_close();
+
+        if ((int) $request->query('user') !== (int) Auth::id()) {
+            abort(403, 'Unauthorized export download request.');
+        }
+
+        $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
+        $relativePath = $this->generateRelativePath(safeExportId: $safeExportId, type: self::MULTIPLE_SCHOLAR_DOWNLOAD);
 
         if ($safeExportId === '' || !Storage::disk('local')->exists($relativePath)) {
             abort(404, 'Export archive not found or has already expired.');
@@ -168,5 +243,14 @@ class DocumentController extends Controller
                 @unlink($absolutePath);
             }
         }, 'Scholar_Information.zip', $headers);
+    }
+
+    private function generateRelativePath(string $safeExportId = '', int $type = 0, string $fileName = ''): string
+    {
+        return match ($type) {
+            self::MULTIPLE_SCHOLAR_DOWNLOAD => "temp/Scholar_Information_{$safeExportId}.zip",
+            self::SINGLE_SCHOLAR_DOWNLOAD => 'temp/' . Str::finish(basename($fileName), '.zip'),
+            default => throw new \InvalidArgumentException('Invalid type.'),
+        };
     }
 }

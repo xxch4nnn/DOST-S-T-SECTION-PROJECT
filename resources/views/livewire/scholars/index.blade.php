@@ -174,6 +174,16 @@ Associated files:
                     <p class="download-panel__subtitle mb-0" id="batchExportSubtitle">0 scholars selected</p>
                 </div>
 
+                <div class="batch-export-modal__notice" role="note">
+                    <i class="ph ph-warning-circle batch-export-modal__notice-icon"></i>
+                    <p class="mb-0">
+                        <strong>Disclaimer:</strong> Selected file types may not be available for every selected scholar. If a file type is not available for a scholar, it will automatically be excluded from the export. <br><br>
+
+                        Thus, including the <strong>Information Sheet</strong>, a file present in every scholar, is recommended as a precaution when a scholar's 
+                        personal and scholarship details are needed.
+                    </p>
+                </div>
+
                 {{-- Folder-style selection stack (Select All -> Information Sheet -> Scholarly Documents -> File Types) --}}
                 <div class="year-folders-stack download-folders-stack">
                     {{-- 1. Select All --}}
