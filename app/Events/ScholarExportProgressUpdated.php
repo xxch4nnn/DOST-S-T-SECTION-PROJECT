@@ -42,4 +42,14 @@ class ScholarExportProgressUpdated implements ShouldBroadcastNow
     public function broadcastAs(): string {
         return 'export.progress';
     }
+
+    public function broadcastWith(){
+        return [
+            'percent'  => $this->percent,
+            'label'  => $this->label,
+            'status'  => $this->status,
+            'download_url'  => $this->downloadUrl,
+            'error'  => $this->errorMessage,
+        ];
+    }
 }

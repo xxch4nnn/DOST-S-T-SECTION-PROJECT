@@ -13,7 +13,6 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use ZipArchive;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Events\ScholarExportProgressUpdated;
-use Illuminate\Support\Facades\Auth;
 
 #[Fillable(['first_name', 'middle_name', 'last_name', 'generational_suffix', 'year_of_award', 'scholarship_id', 'scholarship_type_id', 'spas_no', 'sex', 'birthdate', 'contact_number', 'email_address', 'school_id', 'course_id', 'home_address', 'barangay_id', 'municipality_id', 'province_id', 'region_id', 'clearance_status_id', 'clearance_date', 'for_disposal', 'fts_search_data'])]
 #[ObservedBy(ScholarObserver::class)]
@@ -26,6 +25,11 @@ class Scholar extends Model
     ];
 
     public $timestamps = false;
+
+    /**
+     * Per-instance memo for hasUploadedInfoSheet().
+     */
+    protected ?bool $hasUploadedInfoSheetMemo = null;
 
     public function scholarship()
     {
@@ -117,16 +121,23 @@ class Scholar extends Model
 
     /**
      * Check whether this scholar already has an active Information Sheet document.
+     *
+     * Memoised per instance: one ZIP build asks up to three times, and a batch
+     * export asks again for every scholar it touches.
      */
     private function hasUploadedInfoSheet(): bool
     {
+        if ($this->hasUploadedInfoSheetMemo !== null) {
+            return $this->hasUploadedInfoSheetMemo;
+        }
+
         if (array_key_exists('has_uploaded_info_sheet', $this->attributes)) {
-            return (bool) $this->attributes['has_uploaded_info_sheet'];
+            return $this->hasUploadedInfoSheetMemo = (bool) $this->attributes['has_uploaded_info_sheet'];
         }
 
         $infoSheetTypeId = \App\Models\FileType::where('name', 'Information Sheet')->value('id') ?? 3;
 
-        return $this->documents()
+        return $this->hasUploadedInfoSheetMemo = $this->documents()
             ->whereHas('currentVersion', function ($query) use ($infoSheetTypeId) {
                 $query->where('file_type_id', $infoSheetTypeId)
                     ->orWhereHas('fileType', fn ($q) => $q->where('name', 'Information Sheet'));
@@ -583,159 +594,143 @@ class Scholar extends Model
         ]);
     }
 
-    public function downloadAllScholarDocuments(
-        string $exportId
-    ): string {
-        $groupedDocuments = $this->getScholarGroupedDocumentsForDownloading();
-
-        return $this->buildScholarZip($exportId, $groupedDocuments, includeInformation: true);
+    /**
+     * Build a ZIP archive holding every document of this scholar, plus their
+     * profile (JSON + TXT) and Information Sheet.
+     *
+     * The caller owns the export: it passes both the export id and the acting
+     * user id, so this also runs from a queue worker where Auth::id() is null.
+     */
+    public function downloadAllScholarDocuments(string $exportId, int $userId): string
+    {
+        return $this->buildScholarZip(
+            $userId,
+            $exportId,
+            $this->getScholarGroupedDocumentsForDownloading(),
+            includeInformation: true
+        );
     }
 
     /**
      * Build a ZIP archive containing only the selected file types / document UUIDs
      * (and optionally the scholar's profile + Info Sheet).
      *
-     * @param  array<int, string>  $fileTypes
-     * @param  array<int, string>  $uuids
+     * @param  array<int, string>  $fileTypes  File type names, e.g. ['Notice of Award']
+     * @param  array<int, string>  $documentUuids  Empty means "every document of the selected file types"
      */
     public function downloadSelectedScholarDocuments(
         string $exportId,
+        int $userId,
         array $fileTypes,
-        array $uuids,
+        array $documentUuids,
         bool $includeInformation = false
-    ): ?string {
+    ): string {
         $groupedDocuments = $this->getScholarGroupedDocumentsForDownloading();
-
-        $selectedFileTypes = array_values(array_unique(array_filter(array_map('strval', $fileTypes))));
-        $selectedUuids = array_values(array_unique(array_filter(array_map('strval', $uuids))));
 
         if (empty($groupedDocuments) && ! $includeInformation) {
             throw new \RuntimeException('No documents found for this scholar.');
         }
 
-        // Filter grouped documents to include only the selected file types
-        $filteredGroups = array_intersect_key($groupedDocuments, array_flip($selectedFileTypes));
+        $selectedGroups = $this->filterGroupedDocumentsForExport(
+            $groupedDocuments,
+            $fileTypes,
+            $documentUuids,
+            $includeInformation
+        );
 
-        // Re-filter each file type group to include only the selected document UUIDs
-        $filteredGroups = collect($filteredGroups)
-            ->map(function (array $files) use ($selectedUuids): array {
-                return array_values(array_filter(
-                    $files,
-                    fn (array $file): bool => in_array($file['document_uuid'] ?? null, $selectedUuids, true)
-                ));
-            })
-            ->filter(fn (array $files): bool => ! empty($files))
-            ->toArray();
-
-        // Ensure checking "Information Sheet" includes an uploaded Information Sheet if one exists
-        if ($includeInformation && isset($groupedDocuments['Information Sheet']) && ! isset($filteredGroups['Information Sheet'])) {
-            $filteredGroups['Information Sheet'] = $groupedDocuments['Information Sheet'];
-        }
-
-        if (empty($filteredGroups) && ! $includeInformation) {
+        if (empty($selectedGroups) && ! $includeInformation) {
             throw new \RuntimeException('No matching documents were found for the selected files.');
         }
 
-        return $this->buildScholarZip($exportId, $filteredGroups, includeInformation: $includeInformation);
+        return $this->buildScholarZip($userId, $exportId, $selectedGroups, $includeInformation);
     }
 
     /**
      * Assemble a downloadable ZIP archive for a scholar from grouped document rows.
      *
+     * This method reports progress only. It deliberately never emits the final
+     * "ready" event: only the caller (Livewire component or queue job) knows the
+     * signed download URL, so the caller owns that broadcast.
+     *
      * @param  array<string, array<int, array<string, mixed>>>  $groupedDocuments
      */
     private function buildScholarZip(
+        int $userId,
         string $exportId,
-        array $groupedDocuments, 
+        array $groupedDocuments,
         bool $includeInformation = true
     ): string {
-        $userId = Auth::id();
-        $totalFiles = $includeInformation == true ? 1 : 0;
+        $this->loadMissing([
+            'scholarship',
+            'scholarshipType',
+            'school',
+            'course',
+            'region',
+            'province',
+            'municipality',
+            'barangay',
+            'clearanceStatus',
+        ]);
 
-        foreach ($groupedDocuments as $documents) {
-            foreach ($documents as $document){
-                if (Storage::disk('local')->exists($document['file_path']))
-                    $totalFiles += 1;
-            }
-        }
+        $needsTemporaryInfoSheet = $includeInformation && ! $this->hasUploadedInfoSheet();
+        $totalFiles = $this->countExportableFiles($groupedDocuments) + ($needsTemporaryInfoSheet ? 1 : 0);
+        $processedFiles = 0;
+        $reportedPercent = 10;
 
-        $startPercent = 10;
-        $incrementPercent = (int) round(90 / $totalFiles);
-        $currentPercent = $startPercent;
-        $currentFile = 0;
-        
-        $zip = new ZipArchive();
         $starting_name = $this->last_name . '_' . $this->first_name;
         $zipFileName = $starting_name . '_' . $exportId . '.zip';
 
         // Create a temporary folder for the ZIP File.
-        if (!Storage::disk('local')->exists('temp')) {
-            Storage::disk('local')->makeDirectory('temp');
-        }
+        Storage::disk('local')->makeDirectory('temp');
 
         // Creates the temporary path for the zip file
         $zipPath = Storage::disk('local')->path('temp/' . $zipFileName);
+        $zip = new ZipArchive();
         $openResult = $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
         if ($openResult !== true) {
             throw new \RuntimeException('Failed to open ZIP archive. Error code: ' . $openResult);
         }
 
-        $infoSheetTypeId = \App\Models\FileType::where('name', 'Information Sheet')->value('id') ?? 3;
-        $this->loadMissing([
-                'scholarship',
-                'scholarshipType',
-                'school',
-                'course',
-                'region',
-                'province',
-                'municipality',
-                'barangay',
-                'clearanceStatus'
-            ])
-            ->withExists(['documents as has_uploaded_info_sheet' => function ($query) use ($infoSheetTypeId) {
-                $query->where('documentable_type', Scholar::class)
-                    ->whereHas('currentVersion', fn ($q) => $q->where('file_type_id', $infoSheetTypeId));
-            }]);
-
         if ($includeInformation) {
             $zip->addFromString($starting_name . '.json', $this->getScholarProfileAsJSON());
             $zip->addFromString($starting_name . '.txt', $this->getScholarProfileAsTXT());
-            $this->appendTemporaryInfoSheetToZip($zip);
 
-            $currentFile += $this->hasUploadedInfoSheet() ? 0 : 1;
+            if ($needsTemporaryInfoSheet) {
+                $this->appendTemporaryInfoSheetToZip($zip);
+            }
         }
 
         foreach ($groupedDocuments as $files) {
             foreach ($files as $file) {
-                if (Storage::disk('local')->exists($file['file_path'])) {
-                    $absolute_path = Storage::disk('local')->path($file['file_path']);
-                    $fileType = Str::replace(' ', '_', $file['file_type_name']);
-                    $fileName = Str::replace(' ', '_', $file['file_name']);
-                    $zip->addFile($absolute_path, 'documents/' . $fileType . '/' . $fileName);
+                if (empty($file['file_path']) || ! Storage::disk('local')->exists($file['file_path'])) {
+                    continue;
+                }
 
-                    $currentFile += 1;
-                    $currentPercent = min(round($incrementPercent + $currentPercent), 99);
+                $zip->addFile(
+                    Storage::disk('local')->path($file['file_path']),
+                    'documents/'
+                        . Str::replace(' ', '_', (string) $file['file_type_name']) . '/'
+                        . Str::replace(' ', '_', (string) $file['file_name'])
+                );
 
-                    ScholarExportProgressUpdated::dispatch(
+                $processedFiles++;
+                $percent = $this->exportProgressPercent($processedFiles, $totalFiles);
+
+                // Only broadcast real changes: repeating a percentage just costs Reverb round-trips.
+                if ($percent > $reportedPercent) {
+                    $reportedPercent = $percent;
+
+                    $this->reportExportProgress(
                         $userId,
                         $exportId,
-                        min($currentPercent, 99),
-                        "Compiling documents {$currentFile} of {$totalFiles}...",
-                        'processing'
+                        $percent,
+                        "Compiling documents {$processedFiles} of {$totalFiles}..."
                     );
                 }
             }
         }
 
         $zip->close();
-
-        ScholarExportProgressUpdated::dispatch(
-            $userId,
-            $exportId,
-            100,
-            'Archive ready!',
-            'ready'
-        );
 
         return $zipPath;
     }
@@ -765,8 +760,7 @@ class Scholar extends Model
                 'clearanceStatus',
             ])
             ->withExists(['documents as has_uploaded_info_sheet' => function ($query) use ($infoSheetTypeId) {
-                $query->where('documentable_type', Scholar::class)
-                    ->whereHas('currentVersion', fn ($q) => $q->where('file_type_id', $infoSheetTypeId));
+                $query->whereHas('currentVersion', fn ($q) => $q->where('file_type_id', $infoSheetTypeId));
             }])
             ->orderBy('last_name', 'asc')
             ->get()
@@ -774,8 +768,9 @@ class Scholar extends Model
                 return (string) ($scholar->year_of_award ?? 'Unknown');
             });
 
+        $currentPercent = 3;
         $totalScholars = max($selectedScholars->flatten(1)->count(), 1);
-        $scholarShare = 100 / $totalScholars;
+        $scholarShare = 97 / $totalScholars;
         $processedScholars = 0;
 
         // Prepares the ZIP File name & path
@@ -865,21 +860,11 @@ class Scholar extends Model
             throw new \RuntimeException('No downloadable documents were found for the selected scholars.');
         }
 
-        ScholarExportProgressUpdated::dispatch(
-            $userId,
-            $exportId,
-            100,
-            'Download ready!',
-            'ready'
-        );
-
         return $zipPath;
     }
 
-    public static function downloadSelectedScholarsDocuments(string $exportId, array $scholarIds, array $file_types): string
+    public static function downloadSelectedScholarsDocuments(int $userId, string $exportId, array $scholarIds, array $file_types): string
     {
-        $userId = Auth::id();
-
         $scholarIds = array_values(array_unique(array_filter(array_map(
             fn ($id): string => trim((string) $id),
             $scholarIds
@@ -919,6 +904,7 @@ class Scholar extends Model
         $totalScholars = max($selectedScholars->flatten(1)->count(), 1);
         $scholarShare = 100 / $totalScholars;
         $processedScholars = 0;
+        $currentPercent = 3;
 
         // Prepares the ZIP File name & path
         $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId) ?: Str::uuid()->toString();
@@ -1019,14 +1005,118 @@ class Scholar extends Model
             throw new \RuntimeException('No matching documents were found for the selected scholars and file types.');
         }
 
-        ScholarExportProgressUpdated::dispatch(
-            $userId,
-            $exportId,
-            100,
-            'Download ready!',
-            'ready'
-        );
-
         return $zipPath;
+    }
+
+    /**
+     * Count the documents in a grouped map whose file actually exists on disk.
+     *
+     * @param  array<string, array<int, array<string, mixed>>>  $groupedDocuments
+     */
+    private function countExportableFiles(array $groupedDocuments): int
+    {
+        $total = 0;
+
+        foreach ($groupedDocuments as $files) {
+            foreach ($files as $file) {
+                if (! empty($file['file_path']) && Storage::disk('local')->exists($file['file_path'])) {
+                    $total++;
+                }
+            }
+        }
+
+        return $total;
+    }
+
+    /**
+     * Map "N of M files" onto the 10–99 stretch of the progress bar.
+     */
+    private function exportProgressPercent(int $processedFiles, int $totalFiles): int
+    {
+        if ($totalFiles <= 0) {
+            return 99;
+        }
+
+        return min(10 + intdiv(89 * $processedFiles, $totalFiles), 99);
+    }
+
+    /**
+     * Push a progress tick to the export channel.
+     *
+     * A dead Reverb socket must never abort a ZIP that is already being built,
+     * so failures are reported instead of thrown — same contract as the job.
+     */
+    private function reportExportProgress(int $userId, string $exportId, int $percent, string $label): void
+    {
+        try {
+            ScholarExportProgressUpdated::dispatch($userId, $exportId, $percent, $label, 'processing');
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * Narrow the full grouped-document map down to the file types and UUIDs the user ticked.
+     *
+     * An empty UUID list means "every document of the selected file types", which is
+     * how whole-file-type selection behaves on the batch export.
+     *
+     * @param  array<string, array<int, array<string, mixed>>>  $groupedDocuments
+     * @param  array<int, mixed>  $fileTypes
+     * @param  array<int, mixed>  $documentUuids
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function filterGroupedDocumentsForExport(
+        array $groupedDocuments,
+        array $fileTypes,
+        array $documentUuids,
+        bool $includeInformation
+    ): array {
+        $fileTypes = $this->normalizeStringList($fileTypes);
+        $documentUuids = $this->normalizeStringList($documentUuids);
+
+        // Keep only the file types the user ticked.
+        $selectedGroups = array_intersect_key($groupedDocuments, array_flip($fileTypes));
+
+        // Then keep only the individual documents they ticked inside those types.
+        if (! empty($documentUuids)) {
+            foreach ($selectedGroups as $fileType => $files) {
+                $selectedGroups[$fileType] = array_values(array_filter(
+                    $files,
+                    static fn (array $file): bool => in_array(
+                        (string) ($file['document_uuid'] ?? ''),
+                        $documentUuids,
+                        true
+                    )
+                ));
+            }
+        }
+
+        // Drop file types left empty by the UUID filter.
+        $selectedGroups = array_filter($selectedGroups, static fn (array $files): bool => ! empty($files));
+
+        // "Information Sheet" is its own checkbox: honour it even when no individual
+        // Information Sheet card was ticked, provided the scholar actually has one.
+        if ($includeInformation && ! isset($selectedGroups['Information Sheet']) && isset($groupedDocuments['Information Sheet'])) {
+            $selectedGroups['Information Sheet'] = $groupedDocuments['Information Sheet'];
+        }
+
+        return $selectedGroups;
+    }
+
+    /**
+     * Trim, drop empties and de-duplicate a list of user-supplied strings.
+     *
+     * @param  array<int|string, mixed>  $values
+     * @return array<int, string>
+     */
+    private function normalizeStringList(array $values): array
+    {
+        $normalized = array_map(static fn ($value): string => trim((string) $value), $values);
+
+        return array_values(array_unique(array_filter(
+            $normalized,
+            static fn (string $value): bool => $value !== ''
+        )));
     }
 }

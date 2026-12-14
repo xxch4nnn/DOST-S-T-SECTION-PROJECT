@@ -1,0 +1,43 @@
+# Graphify scope — index ONLY these folders:
+#   app/  resources/  routes/  config/  database/
+#
+# .graphifyignore can only EXCLUDE (per graphify's gitignore-spec reader),
+# so the scope is expressed by excluding every other top-level tree.
+# Keep this file in sync with AGENTS.md / docs/TECH_STACK_DOCS.md layout changes.
+
+/.cursor/
+/.github/
+/.vscode/
+/.idea/
+/ai/
+/bootstrap/
+/docker/
+/docs/
+/inference-service/
+/planning/
+/public/
+/scripts/
+/storage/
+/tests/
+/vendor/
+/node_modules/
+/graphify-out/
+/raw/
+
+# Root-level prose and build/tooling config live outside the indexed five folders
+/*.md
+/*.txt
+/*.json
+/*.yaml
+/*.yml
+/*.js
+/*.ts
+/artisan
+/.stylelintrc.json
+
+# Fixture data, not source — 29 sample PDFs (~4.4M words) would force
+# semantic LLM extraction and blow up build time for zero architectural value.
+/database/sample_pdfs/
+
+# Font binaries + OFL licences
+/resources/fonts/

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Scholars;
 
+use App\Jobs\BuildScholarExportZip;
 use Illuminate\Support\Facades\Cache;
 use App\Models\AuditLog;
 use App\Models\ClearanceStatus;
@@ -44,59 +45,59 @@ class Index extends Component
         )));
 
         if (empty($scholarIds)) {
-            return ['error' => 'No scholars selected for download.'];
+            return ['queued' => false, 'error' => 'No scholars selected for download.'];
         }
 
+        $resolvedFileTypes = [];
+
+        if ($selectAll === false){
+            // Prepare unique available file types for the selected scholars via getAvailableFileTypes()
+            $availableRows = Scholar::getAvailableFileTypes($scholarIds);
+            $availableFileTypes = array_values(array_unique(array_filter(array_map(
+                fn ($row): string => trim((string) ($row->{'File Type Name'} ?? '')),
+                $availableRows
+            ))));
+
+            $requestedFileTypes = array_values(array_unique(array_filter(array_map(
+                fn ($type): string => trim((string) $type),
+                $fileTypes
+            ))));
+
+            $resolvedFileTypes = array_values(array_intersect($requestedFileTypes, $availableFileTypes));
+
+            if ($includeInformation && !in_array('Information Sheet', $resolvedFileTypes, true)) {
+                $resolvedFileTypes[] = 'Information Sheet';
+            }
+
+            if (empty($resolvedFileTypes)){
+                return ['queued' => false, 'error' => "No file types selected for download"];
+            }
+        }
+        
+        $userId = (int) Auth::id();
+        $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
+        
+        if (! Cache::add("scholar-export:{$userId}:{$safeExportId}", true, now()->addHours(1))){
+            return ['queued' => false, 'error' => "This export has already been queued"];
+        }
+        
         try {
-            if ($selectAll === true) {
-                $zipPath = Scholar::downloadAllScholarsDocuments($exportId, $scholarIds, Auth::id());
-            } else {
-                // Prepare unique available file types for the selected scholars via getAvailableFileTypes()
-                $availableRows = Scholar::getAvailableFileTypes($scholarIds);
-                $availableFileTypes = array_values(array_unique(array_filter(array_map(
-                    fn ($row): string => trim((string) ($row->{'File Type Name'} ?? '')),
-                    $availableRows
-                ))));
-
-                $requestedFileTypes = array_values(array_unique(array_filter(array_map(
-                    fn ($type): string => trim((string) $type),
-                    $fileTypes
-                ))));
-
-                $resolvedFileTypes = array_values(array_intersect($requestedFileTypes, $availableFileTypes));
-
-                if ($includeInformation && !in_array('Information Sheet', $resolvedFileTypes, true)) {
-                    $resolvedFileTypes[] = 'Information Sheet';
-                }
-
-                // Refactor to receive a boolean value
-                $zipPath = Scholar::downloadSelectedScholarsDocuments($exportId, $scholarIds, $resolvedFileTypes);
-            }
-
-            if ($zipPath && file_exists($zipPath)) {
-                $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
-                $signedUrl = URL::temporarySignedRoute(
-                    'scholars.exports.multiple.download',
-                    now()->addMinutes(10),
-                    [
-                        'exportId' => $safeExportId,
-                        'user' => Auth::id(),
-                    ]
-                );
-
-                return ['download_url' => $signedUrl];
-            }
-
-            /**
-             * Example of a signed route: /scholars/exports/{exportId}/download?expires={expires}&user={userId}&signature={signature}
-             * 
-             * http://localhost:8000/scholars/exports/c0ed0de2-b3f3-4854-a149-a4ee730b5010/download?expires=1796914753&user=2&signature=5b0da91b448fb935d9ef5c0a77eff5b185a532ef6f4b24ee6f5f154155862e44
-             */
-
-            return ['error' => 'Failed to locate the generated ZIP archive.'];
+            BuildScholarExportZip::dispatch(
+                $safeExportId,
+                $userId,
+                $scholarIds,
+                $resolvedFileTypes,
+                (bool) $selectAll
+            );
         } catch (\Throwable $e) {
             return ['error' => $e->getMessage()];
         }
+
+        return [
+            'queued' => true,
+            'exportId' => $safeExportId,
+            'channel' => "scholar-exports.{$userId}.{$safeExportId}"
+        ];
     }
 
     public function moveScholars(array $scholarIds): void {

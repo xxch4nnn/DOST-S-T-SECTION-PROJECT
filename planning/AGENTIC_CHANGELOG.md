@@ -462,3 +462,36 @@ Timezone default: **Asia/Manila (+08:00)**. Do not omit Time or User.
 - **Linked:** 
 esources/views/components/notification-toast.blade.php, CHANGELOG.md
 
+
+## 2026-12-14
+- **Date:** 2026-12-14
+- **Time:** 20:01:14 +08:00
+- **User:** Waks
+- **Actor:** OpenCode (DeepSeek V4.1 Flash)
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `master`
+- **Action:** tooling install + investigation (Graphify knowledge graph)
+- **Commit/PR:** N/A (local, uncommitted)
+- **Summary:** Installed graphify 0.9.130 via `uv tool install graphifyy` (system Python 3.15 cannot build tree-sitter wheels; uv ships CPython 3.12). Built a code-only AST knowledge graph scoped to `app`, `resources`, `routes`, `config`, `database`: 166 files, 855 nodes, 1,389 edges, 102 labelled communities. Excluded `database/sample_pdfs` (29 PDFs, ~4.4M words of fixture data) and `resources/fonts`. Zero LLM tokens. Added `/graphify-out/` to `.gitignore`.
+- **Linked:** `graphify-out/GRAPH_REPORT.md`, `graphify-out/graph.html`, `.gitignore`
+
+## 2026-12-14
+- **Date:** 2026-12-14
+- **Time:** 22:09:11 +08:00
+- **User:** Waks
+- **Actor:** OpenCode (DeepSeek V4.1 Flash)
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `master`
+- **Action:** refactor (single-scholar ZIP export)
+- **Commit/PR:** N/A (local, uncommitted)
+- **Summary:** Refactored `Scholar::downloadAllScholarDocuments()` / `Scholar::downloadSelectedScholarDocuments()` to require an explicit `int $userId` instead of reading `Auth::id()` inside `buildScholarZip()` (queue-safe, matches the plural batch path). Extracted `filterGroupedDocumentsForExport()`, `countExportableFiles()`, `exportProgressPercent()`, `normalizeStringList()` and a guarded `reportExportProgress()`; removed the model's trailing `ready` broadcast (the URL holder owns it) and moved it into `scholar-drawer.blade.php::downloadScholar()` alongside the signed URL. Also fixed a division-by-zero on empty selections, memoised `hasUploadedInfoSheet()`, and deleted its dead `loadMissing()->withExists()` chain. Smoke-tested against the local MySQL data set: 19/19 assertions passed (percent maths, ZIP contents, UUID narrowing, information-only export, empty-selection guard, full export).
+- **Linked:** `app/Models/Scholar.php`, `resources/views/livewire/dashboard/scholar-drawer.blade.php`, `CHANGELOG.md`
+
+## 2026-12-14
+- **Date:** 2026-12-14
+- **Time:** 23:31:20 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode (DeepSeek V4.1 Flash) — analysis/measurement; Waks — implementation
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** perf investigation + docs update (no code authored by agent)
+- **Commit/PR:** N/A (local, staged working tree)
+- **Summary:** Profiled `Scholar::generateInfoSheetStream()` because bulk ZIP exports were reporting 1 s+ latency and 40–50 MB RAM per scholar. Measured the real template on WAMP PHP 8.3: **1787 ms / 51.6 MB peak / 169 KB** per sheet, against a 3.7 ms Blade render — so the cost was neither Blade nor DomPDF engine setup (fresh `Dompdf` construction measured ≈ 9 ms). Failure localised to the 1875×1875 **RGBA** PNG data URI inlined by the Blade `@php` block from `public/DostSEILogo.svg`: the alpha channel forces `Cpdf::addImagePngAlpha()` (GD decode of ~14 MB + alpha-mask split + re-encode) on every render; stripping only the image gave ~51 ms, and a same-size RGB (alpha-free) variant gave 265 ms, confirming the alpha path as the dominant term. Second term was `'DejaVu Sans'` first in the font stack (TTF parse/embed/subset: 220 ms and a 1.28 MB PDF vs ~55 ms / 8.9 KB with a core font). Evaluated and rejected: batch multi-page render + in-memory split (measured ~50 ms/page marginal, only ~20 % amortisation for a new dependency), TCPDF/FPDF hand-layout, Browsershot/warm Chromium, Gotenberg, wkhtmltopdf, mPDF, and FPDI/AcroForm stamping. Landed outcome (by Waks): 256×256 / 11.5 KB `public/DostSEILogo.png` referenced via `public_path()` + core-font stack — re-measured at **101.6 ms avg / 11.1 MB peak / 19,880 B**, and a real 30-scholar batch went 40 s+ → under 7 s. Wrote `planning/PDF_INFO_SHEET_PERFORMANCE_PLAN.md` recording the baselines, the four deliberately-deferred optimisations (no implementation), the rejected-alternative decision log, and the unresolved DomPDF-vs-stitch-Q8 conflict.
+- **Linked:** `CHANGELOG.md`, `planning/PDF_INFO_SHEET_PERFORMANCE_PLAN.md`, `resources/views/pdfs/temporary-info-sheet.blade.php`, `public/DostSEILogo.png`, `app/Models/Scholar.php`

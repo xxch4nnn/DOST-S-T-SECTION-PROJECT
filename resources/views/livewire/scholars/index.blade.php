@@ -1319,7 +1319,7 @@ Associated files:
     async function handleBatchExportAction() {
         const payload = getBatchExportSelectionPayload();
 
-        if (!payload.allSelected && !payload.includeInformation && payload.fileTypes.length === 0) {
+        if ((!payload.allSelected) && (!payload.includeInformation) && (payload.fileTypes.length === 0)) {
             Swal.fire({
                 title: 'No Files Selected',
                 text: 'Please pick "Select All Documents", "Information Sheet", or at least one file type first.',
@@ -1338,10 +1338,18 @@ Associated files:
             const userId = @json(auth()->id());
             const channelName = `scholar-exports.${userId}.${exportId}`;
 
+            let resolveFinished;
+            let rejectFinished;
+            const finished = new Promise((resolve, reject) => {
+                resolveFinished = resolve;
+                rejectFinished = reject;
+            });
+
             setBatchExportButtonBusy(true);
-            showBatchExportProgress(0, 'Compiling documents to download...');
+            showBatchExportProgress(1, 'Queueing export...');
 
             try {
+                // Subscribing to the broadcast channel before starting the zip compilation
                 await new Promise((resolve, reject) => {
                     window.Echo.private(channelName)
                         .listen('.export.progress', (state) => {
@@ -1349,17 +1357,20 @@ Associated files:
 
                             if (state.status === 'ready') {
                                 window.Echo.leave(channelName);
-                                hideBatchExportProgress(1200);
+                                resolveFinished(state);
                             } else if (state.status === 'failed') {
                                 window.Echo.leave(channelName);
-                                failBatchExportProgress(state.label || 'Error encountered.');
+                                rejectFinished(new Error(
+                                    state.error || state.label || "Export Failed."
+                                ));
                             }
                         })
                         .subscribed(resolve)
                         .error((err) => reject(err));
                 });
 
-                const result = await $wire.downloadScholars(
+                // Start the queue by pinging the server to create a job in Laravel.
+                const ack = await $wire.downloadScholars(
                     exportId,
                     scholarIds,
                     payload.fileTypes,
@@ -1367,24 +1378,11 @@ Associated files:
                     payload.allSelected
                 );
 
-                if (result?.error) {
-                    throw new Error(result.error);
+                if (!ack?.queued) {
+                    throw new Error(ack?.error || 'Export job cannot be queued.');
                 }
 
-                if (!result?.download_url) {
-                    throw new Error('Failed to generate a signed download URL.');
-                }
-
-                console.log(result.download_url);
-
-                // Trigger native browser download from the signed streaming route (avoids Livewire AJAX RAM bloat)
-                const downloadLink = document.createElement('a');
-                downloadLink.href = result.download_url;
-                downloadLink.download = 'Scholar_Information.zip';
-                downloadLink.style.display = 'none';
-                document.body.appendChild(downloadLink);
-                downloadLink.click();
-                downloadLink.remove();
+                updateBatchExportProgress(2, "Queued - waiting for a worker.");
 
                 await $wire.writeAudit(
                     'downloaded',
@@ -1394,10 +1392,28 @@ Associated files:
                     payload.allSelected
                 );
 
+                const finalState = await finished;
+                const downloadUrl = finalState.download_url;
+
+                if (!downloadUrl){
+                    throw new Error("Export finished but no download URL was returned.")
+                }
+
+                console.log(downloadUrl);
+
+                // Trigger native browser download from the signed streaming route (avoids Livewire AJAX RAM bloat)
+                const downloadLink = document.createElement('a');
+                downloadLink.href = downloadUrl;
+                downloadLink.download = 'Scholar_Information.zip';
+                downloadLink.style.display = 'none';
+                document.body.appendChild(downloadLink);
+                downloadLink.click();
+                downloadLink.remove();
+
                 hideBatchExportProgress(1200);
             } catch (error) {
                 console.error('[BatchExport] ZIP download failed:', error);
-                failBatchExportProgress('Error encountered.');
+                failBatchExportProgress(error.message || 'Error encountered.');
                 Swal.fire({
                     title: 'Download Failed',
                     text: error.message || 'An error occurred while creating the ZIP archive.',

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Scholar;
+use App\Events\ScholarExportProgressUpdated;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\On;
 use Livewire\Volt\Component;
@@ -300,9 +301,12 @@ new class extends Component {
             return null;
         }
 
+        $userId = (int) Auth::id();
+        $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId) ?: (string) Str::uuid();
+
         try {
             if ($selectAll === true) {
-                $zipPath = $scholar->downloadAllScholarDocuments($exportId);
+                $zipPath = $scholar->downloadAllScholarDocuments($safeExportId, $userId);
             } else {
                 $data = $this->cachedScholarData ?? $this->loadScholar();
                 $fileGroups = $data['file_groups'] ?? [];
@@ -337,7 +341,8 @@ new class extends Component {
                 }
 
                 $zipPath = $scholar->downloadSelectedScholarDocuments(
-                    $exportId,
+                    $safeExportId,
+                    $userId,
                     $fileTypes,
                     $uuids,
                     $includeInformation
@@ -345,15 +350,24 @@ new class extends Component {
             }
 
             if ($zipPath && file_exists($zipPath)) {
-                $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
                 $signedUrl = URL::temporarySignedRoute(
                     'scholars.exports.single.download',
                     now()->addMinutes(10),
                     [
                         'exportId' => $safeExportId,
-                        'user' => Auth::id(),
+                        'user' => $userId,
                         'fileName' => basename($zipPath),
                     ]
+                );
+
+                // The model reports progress only; whoever holds the signed URL owns "ready".
+                ScholarExportProgressUpdated::dispatch(
+                    $userId,
+                    $safeExportId,
+                    100,
+                    'Download ready!',
+                    'ready',
+                    $signedUrl
                 );
 
                 return ['download_url' => $signedUrl];
