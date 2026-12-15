@@ -14,4 +14,9 @@ class ClearanceStatus extends Model
     {
         return $this->hasMany(Scholar::class, 'clearance_status_id');
     }
+
+    public function getClearanceStatuses(): array {
+        return ClearanceStatus::select(['id', 'name'])
+            ->toArray();
+    }
 }

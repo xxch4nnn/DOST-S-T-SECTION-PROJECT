@@ -4,7 +4,7 @@ namespace App\Observers;
 
 use App\Models\AuditLog;
 use App\Models\Scholar;
-use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -35,6 +35,8 @@ class ScholarObserver
             before: $scholar->getOriginal(),
             after: $scholar->getChanges(),
         );
+
+        Cache::forget("all_scholars");
     }
 
     public function saving(Scholar $scholar)
@@ -67,6 +69,7 @@ class ScholarObserver
     public function deleted(Scholar $scholar): void
     {
         $this->writeAudit('deleted', $scholar, before: $scholar->toArray(), after: null);
+        Cache::forget("all_scholars");
     }
 
     /**

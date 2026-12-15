@@ -36,43 +36,55 @@ Associated files:
 
 <div class="container py-4">
     <div class="scholars-page">
-        {{-- Page Header --}}
-        <div class="scholars-page__header d-flex justify-content-between align-items-center mb-4">
-            <h1>{{ __('Scholars File List') }}</h1>
-            <a href="{{ route('scholars.create') }}"
-                class="btn btn-info text-white px-4 py-2 rounded-pill fw-semibold shadow-sm d-inline-flex align-items-center">
-                <i class="ph ph-user-plus me-2 fs-5"></i> Add Scholar
-            </a>
-        </div>
 
-        {{-- Search & Action Controls --}}
-        <div class="scholars-search-row">
-            <div class="scholars-search-input-group">
-                <i class="ph ph-magnifying-glass scholars-search-icon"></i>
-                <input wire:model.live.debounce.250ms="search" type="text" class="scholars-search-input"
-                    placeholder="Search Scholar">
+        {{-- Main action bars --}}
+        <div class="lockInPlace">
+            {{-- Page Header --}}
+            <div class="scholars-page__header d-flex justify-content-between align-items-center mb-4">
+                <h1>{{ __('Scholars File List') }}</h1>
+                <a href="{{ route('scholars.create') }}"
+                    class="btn btn-info text-white px-4 py-2 rounded-pill fw-semibold shadow-sm d-inline-flex align-items-center">
+                    <i class="ph ph-user-plus me-2 fs-5"></i> Add Scholar
+                </a>
             </div>
 
-            <button type="button" class="scholars-select-all-btn">
-                <i id="selectAllIcon" class="ph ph-square"></i>
-            </button>
-        </div>
+            {{-- Search & Action Controls --}}
+            <div class="scholars-search-row">
+                <div class="scholars-search-input-group">
+                    <i class="ph ph-magnifying-glass scholars-search-icon"></i>
+                    <input wire:model.live.debounce.250ms="search" type="text" class="scholars-search-input"
+                        placeholder="Search Scholar">
+                </div>
 
-        {{-- Batch Selection Toolbar --}}
-        <div class="scholars-batch-bar" hidden>
-            <button type="button" class="batch-deselect-btn" title="Deselect All">
-                <i class="ph ph-x"></i>
-            </button>
-            <span class="batch-count-label"></span>
-            <div class="batch-action-icons">
-                <button type="button" class="batch-icon-btn" title="Print Scholar(s)" id="printScholarsBtn"><i
-                        class="ph ph-printer"></i></button>
-                <button type="button" class="batch-icon-btn" title="Download Scholar(s)" id="downloadScholarsBtn"><i
-                        class="ph ph-download-simple"></i></button>
-                <button type="button" class="batch-icon-btn" title="Move Scholar(s)" id="moveScholarsBtn" hidden><i
-                        class="ph ph-file-arrow-up"></i></button>
-                <button type="button" class="batch-icon-btn" title="Delete Scholar(s)" id="deleteScholarsBtn"><i
-                        class="ph ph-trash"></i></button>
+                <button type="button" class="scholars-select-all-btn">
+                    <i id="selectAllIcon" class="ph ph-square"></i>
+                </button>
+            </div>
+
+            {{-- Batch Selection Toolbar --}}
+            <div class="scholars-batch-bar" hidden>
+                <button type="button" class="batch-deselect-btn" title="Deselect All">
+                    <i class="ph ph-x"></i>
+                </button>
+                <span class="batch-count-label"></span>
+                <div class="batch-action-icons">
+                    <button type="button" class="batch-icon-btn" title="Print Scholar(s)" id="printScholarsBtn"><i
+                            class="ph ph-printer"></i></button>
+                    <button type="button" class="batch-icon-btn" title="Download Scholar(s)" id="downloadScholarsBtn"><i
+                            class="ph ph-download-simple"></i></button>
+                    <button type="button" class="batch-icon-btn" title="Move Scholar(s)" id="moveScholarsBtn" hidden><i
+                            class="ph ph-file-arrow-up"></i></button>
+                    <button type="button" class="batch-icon-btn" title="Delete Scholar(s)" id="deleteScholarsBtn"><i
+                            class="ph ph-trash"></i></button>
+                </div>
+            </div>
+
+            <div class="scholar-filter-bar">
+                <select class="form-select-custom" id="scholarshipSelect"></select>
+                <select class="form-select-custom" id="scholarshipTypeSelect"></select>
+                <select class="form-select-custom" id="clearanceStatusSelect"></select>
+                <select class="form-select-custom" id="regionSelect"></select>
+                <select class="form-select-custom" id="provinceSelect"></select>
             </div>
         </div>
 
@@ -97,11 +109,6 @@ Associated files:
                         @else
                             <div class="scholars-grid">
                                 @foreach($scholarsInYear as $scholar)
-                                    @php
-                                        $statusName = $scholar->clearanceStatus?->name ?? 'Not Cleared';
-                                        $isCleared = in_array($statusName, ['Clear', 'Cleared']);
-                                    @endphp
-
                                     {{--
                                     data-scholar_selected: A boolean to determine if the scholar was selected (similar to how
                                     GDrives folders are selected by single clicking or right clicking on it). When it is true, it
@@ -120,7 +127,7 @@ Associated files:
                                                 {{ $scholar->generational_suffix }}
                                             </h3>
                                             <span
-                                                class="badge {{ $isCleared ? 'badge-status-cleared' : 'badge-status-not-cleared' }}">{{ $statusName }}</span>
+                                                class="badge {{ $scholar->clearance_status_id === 2 ? 'badge-status-cleared' : 'badge-status-not-cleared' }}">{{ $scholar->clearanceStatus?->name ?? 'Not found.' }}</span>
                                         </div>
 
                                         <div class="scholar-grid-card__spas">
@@ -130,11 +137,11 @@ Associated files:
                                         <div class="scholar-grid-card__meta-grid">
                                             <div class="scholar-meta-sub">
                                                 <label>Scholarship Program</label>
-                                                <span>{{ $scholar->scholarshipProgram?->name ?? 'RA 10612' }}</span>
+                                                <span>{{ $scholar->scholarship_program ?? 'Not found.' }}</span>
                                             </div>
                                             <div class="scholar-meta-sub">
                                                 <label>Scholarship Program Type</label>
-                                                <span>{{ $scholar->scholarshipProgramType?->name ?? 'DOST - SEI Undergraduate Scholarship' }}</span>
+                                                <span>{{ $scholar->scholarship_program_type ?? 'Not found.' }}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -269,10 +276,6 @@ Associated files:
 
 @script
 <script>
-    Alpine.data("scholarManager", () => {
-
-    });
-
     /**
      *  Data requested from the server:
      * return view('livewire.scholars.index', [
@@ -280,14 +283,12 @@ Associated files:
         ])->layout('layouts.app');
      * */
 
+    let hasEventListener = false;
     let groupedScholars = @js($groupedScholars);
 
     let totalScholarsLoaded = 0;
     let totalScholarsSelected = 0;
     let scholarCardsRendered = document.querySelectorAll('.scholar-grid-card').length;
-
-    console.log(groupedScholars);
-    console.log("Hello world");
 
     // Values that represent variables that are selected.
     let selectedScholars = {};
@@ -500,13 +501,13 @@ Associated files:
 
     let debounceTimer = null;
 
-    if (!$wire.hasEventListener) {
+    if (!hasEventListener) {
         document.addEventListener('contextmenu', async function (event) {
+            event.preventDefault(); // Stop the native browser right-click menu
+
             const scholar = event.target.closest('.scholar-grid-card');
             const yearFolder = event.target.closest('.year-folder-item');
             if (!scholar) return; // If it's not a scholar card, ignore
-
-            event.preventDefault(); // Stop the native browser right-click menu
 
             // Gets the information linked to the scholar card selected.
             const scholarId = scholar.getAttribute('data-scholar_id');
@@ -540,7 +541,7 @@ Associated files:
         //     updateUIOfSelectedScholarCards();
         // });
 
-        $wire.hasEventListener = true;
+        hasEventListener = true;
     } else {
         console.log('Document event listener for the scholar selection already exists.');
     }

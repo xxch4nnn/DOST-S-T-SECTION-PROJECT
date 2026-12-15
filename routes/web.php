@@ -13,7 +13,7 @@ use App\Livewire\Notifications\Index as NotificationsIndex;
 use App\Livewire\Scholars\Files\Edit as EditScholarFile;
 use App\Livewire\Scholars\Files\Add as AddScholarFile;
 use App\Livewire\Scholars\Create;
-use App\Livewire\Scholars\Delete;
+use App\Models\ClearanceStatus;
 use App\Livewire\Scholars\Edit;
 use App\Livewire\Scholars\Index;
 use App\Livewire\Scholars\Show;
@@ -98,6 +98,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::delete('/documents/{document}/delete', [DocumentController::class, 'delete'])
         ->name('documents.delete');
+
+    /**
+     * API Routes
+     * 
+     * Requirement: User ID.
+     */
+    Route::get('/api/get/clearance-status', [ClearanceStatus::class, 'getClearanceStatuses'])->name('api.get.clearance-status');
 });
 
 Route::middleware('auth')->group(function () {

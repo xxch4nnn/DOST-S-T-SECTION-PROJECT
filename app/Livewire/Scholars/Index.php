@@ -5,31 +5,19 @@ namespace App\Livewire\Scholars;
 use App\Jobs\BuildScholarExportZip;
 use Illuminate\Support\Facades\Cache;
 use App\Models\AuditLog;
-use App\Models\ClearanceStatus;
 use App\Models\Scholar;
-use App\Models\Scholarship;
-use App\Models\ScholarshipType;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Attributes\Renderless;
+use App\Models\ClearanceStatus;
+use App\Models\Region;
+use App\Models\Province;
+use App\Models\Scholarship;
+use App\Models\ScholarshipType;
 
 class Index extends Component
 {
-
-    public bool $hasEventListener = false;
-    public string $search = '';
-
-    public array $expandedYears = [];
-
-    public function mount(): void
-    {
-        // $firstYear = Scholar::query()->distinct()->pluck('year_of_award')->sortDesc()->first();
-        // if ($firstYear) {
-        //     $this->expandedYears[] = (string) $firstYear;
-        // }
-    }
 
     #[Renderless]
     public function downloadScholars(
@@ -267,21 +255,143 @@ class Index extends Component
         }
     }
 
+    #[Renderless]
     public function deleteScholars(array $scholarIds): void{
         Scholar::deleteScholars($scholarIds);
     }
 
-    // Runs the openDrawer() method of the scholar-drawer blade file
+    /**
+     * Runs the openDrawer() method of the scholar-drawer blade file
+     */
+    #[Renderless]
     public function openScholar(int $scholarId): void
     {
         $scholarId = (int) $scholarId;
         $this->dispatch('open-scholar-drawer', scholarId: $scholarId);
     }
 
+    
+    private function clearanceStatusIds(): array {
+        return ClearanceStatus::getClearanceStatuses();
+    }
+
+    /**
+     * 
+     */
+    private function normalizeFilters(array $filter) {
+        // Checks if the elements for each filter exists in the database
+        // Trims input elements
+
+        $keyString = ['search', 'scholarship', 'scholarship_type', 'clearance_status', 'region', 'province'];
+
+        foreach ($keyString as $key){
+            if (!array_key_exists($key, $filter)) 
+                throw new \Exception("Filter array doesn't follow the prescribed index and format.");
+        }
+
+        foreach($keyString as $key) {
+            if ($key === 'search')
+                $filter[$key] = str($filter[$key])->trim()->lower();
+            else {
+                $filter[$key] = (is_numeric($filter[$key]) && $filter[$key] >= 1) ? (int) $filter[$key] : null;
+            }
+        }
+    }
+
+    private function scholarQuery(array $filter) {
+        $query = Scholar::query();
+        $query = $query->with([
+            'clearanceStatus:id,name',
+            'school:id,name',
+            'course:id,name',
+            'region:id,name',
+            'scholarship:id, name',
+            'scholarshipType:id, name'
+        ]);
+
+        $query = $query->select([
+            'id',
+            'last_name',
+            'first_name',
+            'middle_name',
+            'generational_suffix',
+            'spas_no',
+            'year_of_award',
+            'scholarships_name',
+            'scholarship_types_name',
+            'clearance_statuses_name',
+            'clearance_statuses_id',
+            'regions_id',
+            'regions_name',
+            'schools_id',
+            'schools_name'
+        ]);
+        
+        $keyString = ['search', 'scholarship', 'scholarship_type', 'clearance_status', 'region', 'province'];
+        
+        // Handles the conditionals based on the filters.
+        if (!empty($filter[$keyString[0]])){
+            $search = '%' . $filter[$keyString[0]] . '%';
+
+            $query = $query->where('last_name', 'LIKE', '%'.$search.'%')
+                ->orWhere('first_name', 'LIKE', '%'.$search.'%')
+                ->orWhere('middle_name', 'LIKE', '%'.$search.'%')
+                ->orWhere('generational_suffix', 'LIKE', '%'.$search.'%')
+                ->orWhere('spas_no', 'LIKE', '%'.$search.'%')
+
+                ->orWhereHas('scholarshipType', fn($rel) => $rel->where('name', 'LIKE', $search))
+                ->orWhereHas('scholarship', fn($rel) => $rel->where('name', 'LIKE', $search))
+                ->orWhereHas('school', fn($rel) => $rel->where('name', 'LIKE', $search))
+                ->orWhereHas('course', fn($rel) => $rel->where('name', 'LIKE', $search))
+                ->orWhereHas('region', fn($rel) => $rel->where('name', 'LIKE', $search))
+                ->orWhereHas('region', fn($rel) => $rel->where('abbreviation', 'LIKE', $search));
+        }
+
+        if (!empty($filter[$keyString[1]]))
+            $query = $query->where('scholarships.id', $filter[$keyString[1]]);
+        if (!empty($filter[$keyString[2]]))
+            $query = $query->where('scholarship_types.id', $filter[$keyString[2]]);
+        if (!empty($filter[$keyString[3]]))
+            $query = $query->where('clearance_statuses.id', $filter[$keyString[3]]);
+        if (!empty($filter[$keyString[4]]))
+            $query = $query->where('regions.id', $filter[$keyString[4]]);
+        if (!empty($filter[$keyString[5]]))
+            $query = $query->where('province.id', $filter[$keyString[5]]);
+
+        return $query;
+    }
+
+    private function toCardPayload(Scholar $scholar): array{
+        if (empty($scholar)){
+            throw new \Exception('Invalid Scholar ID was passed.');
+        }
+
+        return [
+            'id' => $scholar->id,
+            'last_name' => str($scholar->last_name)->trim()->title(),
+            'first_name' => str($scholar->first_name)->trim()->title(),
+            'middle_name' => !empty($scholar->middle_name) ? substr(str($scholar->middle_name)->trim()->title(), 0, 1) . '.' : '',
+            'generational_suffix' => !empty($scholar->generational_suffix) ? str($scholar->generational_suffix)->trim()->upper() : '',
+
+            'spas_no' => !empty($scholar->spas_no) ? str($scholar->spas_no)->trim() : '-',
+            'year_of_award' => !empty($scholar->year_of_award) ? (int) str($scholar->year_of_award)->trim() : '-',
+            'scholarship_program' => !empty($scholar->scholarship) ? str($scholar->scholarship->name)->trim()->title() : '-',
+            'scholarship_program_type' => !empty($scholar->scholarship_type) ? str($scholar->scholarship_type->name)->trim()->title() : '-',
+            'clearance_status' => str($scholar->clearance_status->name)->trim()->title(),
+            'clearance_status_id' => $scholar->clearance_status->id,
+        ];
+    }
+
+    private function scholarsCacheKey(string $suffix, string $filters): string {
+        
+        return '';
+    }
+
+
     // Re-rendered to support empty strings
     public function render()
     {
-        $trimmed = trim(strtolower($this->search));
+        $trimmed = trim(strtolower($this->search ?? ''));
 
         /**
          * Columns being used in each query:
@@ -295,6 +405,14 @@ class Index extends Component
          * Scholarship Type (DOST-SEI Undergraduate Scholarship)
          * Clearance Status
          * Year of Award
+         * 
+         * For Filtering:
+         * 
+         * Scholarship
+         * Scholarship Type
+         * Province
+         * Region
+         * Clearance Status
          */
 
         // Base SQL query
@@ -307,9 +425,14 @@ class Index extends Component
                 s.generational_suffix,
                 s.spas_no,
                 s.year_of_award,
-                clearance_statuses.name as clearance_status,
                 scholarships.name as scholarship_program,
-                scholarship_types.name as scholarship_program_type
+                scholarship_types.name as scholarship_program_type,
+                clearance_statuses.name as clearance_status,
+                clearance_statuses.id as clearance_status_id,
+                regions.id as region_id,
+                regions.name as region_name,
+                schools.id as school_id,
+                schools.name as school_name
             FROM scholars as s
             INNER JOIN schools ON s.school_id = schools.id
             INNER JOIN scholarship_types ON s.scholarship_type_id = scholarship_types.id
@@ -318,7 +441,7 @@ class Index extends Component
             INNER JOIN regions ON s.region_id = regions.id
             INNER JOIN clearance_statuses ON s.clearance_status_id = clearance_statuses.id
         ';
-
+        
         $bindings = [];
 
         // Only append the search WHERE clause if actual text was entered
@@ -343,7 +466,11 @@ class Index extends Component
             $bindings = array_fill(0, 13, '%'.$trimmed.'%');
         }
 
-        $sql .= ' ORDER BY year_of_award DESC, last_name ASC';
+        $sql .= ' ORDER BY 
+                    year_of_award DESC, 
+                    last_name ASC,
+                    first_name ASC,
+                    s.id';
 
         if ($trimmed == ""){
             $cachedArray = Cache::remember("all_scholars", now()->addMinutes(2), function () use ($sql, $bindings) {
@@ -351,9 +478,11 @@ class Index extends Component
             });
             $scholars = Scholar::hydrate($cachedArray);
         } else {
-            $scholars = Cache::remember("search_scholars::" . $trimmed, now()->addMinutes(2), function () use ($sql, $bindings) {
-                return Scholar::fromQuery($sql, $bindings); 
+            $cachedArray = Cache::remember("search_scholars::" . $trimmed, now()->addMinutes(2), function () use ($sql, $bindings) {
+                return Scholar::fromQuery($sql, $bindings)->toArray(); 
             });
+
+            $scholars = Scholar::hydrate($cachedArray);
         }
         
         // Group scholars by year_of_award
@@ -371,48 +500,7 @@ class Index extends Component
         return view('livewire.scholars.index', [
             'groupedScholars' => $groupedScholars,
             'allYears' => $groupedScholars->keys()->toArray(),
+            
         ])->layout('layouts.app');
-    }
-
-    private function getMockScholars()
-    {
-        $mockNames = [
-            ['first' => 'Wakin Cean', 'last' => 'Maclang', 'mid' => 'C'],
-            ['first' => 'John Doe', 'last' => 'Smith', 'mid' => 'A'],
-            ['first' => 'Jane', 'last' => 'Doe', 'mid' => 'B'],
-            ['first' => 'Alice', 'last' => 'Johnson', 'mid' => 'D'],
-            ['first' => 'Bob', 'last' => 'Williams', 'mid' => 'E'],
-            ['first' => 'Charlie', 'last' => 'Brown', 'mid' => 'F'],
-            ['first' => 'David', 'last' => 'Davis', 'mid' => 'G'],
-            ['first' => 'Eve', 'last' => 'Miller', 'mid' => 'H'],
-            ['first' => 'Frank', 'last' => 'Wilson', 'mid' => 'I'],
-        ];
-
-        $mockScholars = collect();
-        foreach ($mockNames as $index => $name) {
-            $scholar = new Scholar([
-                'first_name' => $name['first'],
-                'last_name' => $name['last'],
-                'middle_name' => $name['mid'],
-                'spas_no' => '2023-00855-'.(2235 + $index),
-                'year_of_award' => '2023',
-            ]);
-            $scholar->id = $index + 1;
-
-            $programName = $index % 2 === 0 ? 'RA 10612' : 'RA 7687';
-            $statusName = $index % 3 === 0 ? 'Cleared' : 'Not Cleared';
-
-            $scholarship = new Scholarship(['name' => $programName]);
-            $scholarshipType = new ScholarshipType(['name' => 'DOST - SEI Undergraduate Scholarship']);
-            $clearanceStatus = new ClearanceStatus(['name' => $statusName]);
-
-            $scholar->setRelation('scholarship', $scholarship);
-            $scholar->setRelation('scholarshipType', $scholarshipType);
-            $scholar->setRelation('clearanceStatus', $clearanceStatus);
-
-            $mockScholars->push($scholar);
-        }
-
-        return $mockScholars;
     }
 }

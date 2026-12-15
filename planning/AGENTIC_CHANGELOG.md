@@ -495,3 +495,25 @@ esources/views/components/notification-toast.blade.php, CHANGELOG.md
 - **Commit/PR:** N/A (local, staged working tree)
 - **Summary:** Profiled `Scholar::generateInfoSheetStream()` because bulk ZIP exports were reporting 1 s+ latency and 40–50 MB RAM per scholar. Measured the real template on WAMP PHP 8.3: **1787 ms / 51.6 MB peak / 169 KB** per sheet, against a 3.7 ms Blade render — so the cost was neither Blade nor DomPDF engine setup (fresh `Dompdf` construction measured ≈ 9 ms). Failure localised to the 1875×1875 **RGBA** PNG data URI inlined by the Blade `@php` block from `public/DostSEILogo.svg`: the alpha channel forces `Cpdf::addImagePngAlpha()` (GD decode of ~14 MB + alpha-mask split + re-encode) on every render; stripping only the image gave ~51 ms, and a same-size RGB (alpha-free) variant gave 265 ms, confirming the alpha path as the dominant term. Second term was `'DejaVu Sans'` first in the font stack (TTF parse/embed/subset: 220 ms and a 1.28 MB PDF vs ~55 ms / 8.9 KB with a core font). Evaluated and rejected: batch multi-page render + in-memory split (measured ~50 ms/page marginal, only ~20 % amortisation for a new dependency), TCPDF/FPDF hand-layout, Browsershot/warm Chromium, Gotenberg, wkhtmltopdf, mPDF, and FPDI/AcroForm stamping. Landed outcome (by Waks): 256×256 / 11.5 KB `public/DostSEILogo.png` referenced via `public_path()` + core-font stack — re-measured at **101.6 ms avg / 11.1 MB peak / 19,880 B**, and a real 30-scholar batch went 40 s+ → under 7 s. Wrote `planning/PDF_INFO_SHEET_PERFORMANCE_PLAN.md` recording the baselines, the four deliberately-deferred optimisations (no implementation), the rejected-alternative decision log, and the unresolved DomPDF-vs-stitch-Q8 conflict.
 - **Linked:** `CHANGELOG.md`, `planning/PDF_INFO_SHEET_PERFORMANCE_PLAN.md`, `resources/views/pdfs/temporary-info-sheet.blade.php`, `public/DostSEILogo.png`, `app/Models/Scholar.php`
+
+## 2026-12-15
+- **Date:** 2026-12-15
+- **Time:** 10:00:00 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode (DeepSeek V4.1 Flash)
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** seeder expansion (fixtures for filtering/pagination work)
+- **Commit/PR:** N/A (local, uncommitted)
+- **Summary:** Rewrote `DummyScholarSeeder` as deterministic programmatic generation of 150 dummy scholars (fixed `mt_srand` seed): full PSGC chain per scholar (barangay -> municipality -> province -> region) covering all 17 regions, 82 provinces and 149 cities; award years 2000-2026 guaranteed once per year then weighted toward recent batches; scholarship/program pairs weighted RA 7687 > Merit > RA 10612 (J- SPAS prefix); all 12 schools, 5 courses and both clearance statuses; generated names checked against the `unique_scholar_name` index and existing rows, contact numbers and SPAS numbers kept unique. Added `DummyFileSeeder` attaching Certificate of Registration + Certificate of Grades to every scholar (dummy and real) from `database_path('sample_pdfs')`, UUID storage paths and varied semester/year metadata, skipping scholar/type pairs that already have an active document; registered after `DocumentSeeder` in `DatabaseSeeder`. Verified with `migrate:fresh --seed` on a throwaway SQLite DB: 160 scholars / 324 documents, 0 duplicate names/contacts/SPAS, 0 scholars without documents, re-running both seeders twice adds 0 rows; `pint --test` clean.
+- **Linked:** `database/seeders/DummyScholarSeeder.php`, `database/seeders/DummyFileSeeder.php`, `database/seeders/DatabaseSeeder.php`, `CHANGELOG.md`
+
+## 2026-12-15
+- **Date:** 2026-12-15
+- **Time:** 10:12:43 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode (DeepSeek V4.1 Flash)
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** UI change (sticky scholars command strip)
+- **Commit/PR:** N/A (local, uncommitted)
+- **Summary:** Made `.lockInPlace` sticky in `resources/css/components/_scholars-page.scss` (`position: sticky; top: 0; z-index: 20`) so the scholars page header, Add Scholar button, search field and batch toolbar stay visible while the year folders scroll inside the layout's single `<main>` scroll container. The wrapper became an opaque `#f4f6fa` flex column (same fill as `.main-canvas`) with child margins collapsed into a `1.5rem` gap plus `1.5rem` bottom padding, so folder cards slide underneath rather than showing through the gaps; `z-index: 20` sits below the scholar drawer/document viewer/batch export modal (1040-1090) and above the cards. Deliberately did **not** wrap `.year-folders-stack` in its own scroll container. Verified `stylelint resources/css/components/_scholars-page.scss` clean and `npm run build` green (compiled rule confirmed in `public/build/assets/app-*.css`).
+- **Linked:** `resources/css/components/_scholars-page.scss`, `resources/views/livewire/scholars/index.blade.php`, `CHANGELOG.md`

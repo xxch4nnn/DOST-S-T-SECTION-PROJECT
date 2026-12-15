@@ -25,7 +25,7 @@ return new class extends Migration
 
             $table->enum('sex', ['Male', 'Female'])->nullable();
             $table->date('birthdate')->nullable();
-            $table->string('contact_number', 30)->unique()->nullable(false);
+            $table->string('contact_number', 11)->unique()->nullable(false);
             $table->string('email_address')->nullable();
             $table->foreignId('school_id')->nullable(false)->constrained('schools')->restrictOnDelete();
             $table->foreignId('course_id')->nullable(false)->constrained('courses')->restrictOnDelete();

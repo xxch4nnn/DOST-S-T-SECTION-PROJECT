@@ -43,9 +43,10 @@ class DatabaseSeeder extends Seeder
             ClearanceStatusSeeder::class,
             UserSeeder::class,
             ScholarSeeder::class,
+            DummyScholarSeeder::class,
             FileTypeSeeder::class,
             DocumentSeeder::class,
-            DummyScholarSeeder::class,
+            DummyFileSeeder::class,
         ]);
     }
 }

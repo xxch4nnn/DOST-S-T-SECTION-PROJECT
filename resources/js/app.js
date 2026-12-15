@@ -2,10 +2,15 @@ import './bootstrap';
 import '@phosphor-icons/web/regular';
 import Swal from 'sweetalert2';
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
+import { clearanceStatusIds } from './scholars/render';
+
 Livewire.start();
 
 // Make it globally available for ad-hoc JS usage if needed
 window.Swal = Swal;
+
+// Testing exports
+console.log(await clearanceStatusIds());
 
 // Configure SweetAlert2 to match DOSTorage Bootstrap 5 theme perfectly
 const swalBootstrapTheme = Swal.mixin({
