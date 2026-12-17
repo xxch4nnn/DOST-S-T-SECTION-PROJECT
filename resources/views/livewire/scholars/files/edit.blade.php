@@ -440,6 +440,7 @@
                 addFileToListUI(fileName, fileId);
 
                 const response = await fetch(streamUrl, {
+                    cache: 'no-store',
                     headers: {
                         'Accept': 'application/pdf',
                         'X-Requested-With': 'XMLHttpRequest'

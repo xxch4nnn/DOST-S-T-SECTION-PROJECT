@@ -409,6 +409,15 @@ new class extends Component {
             // Method to prevent asynchronous rendering to display files that were clicked previously.
             const taskId = ++currentRenderTaskId;
 
+            if (pdfDocInstance && typeof pdfDocInstance.destroy === 'function') {
+                try {
+                    pdfDocInstance.destroy();
+                } catch (_) {
+                    // Previous document is already disposed by PDF.js.
+                }
+                pdfDocInstance = null;
+            }
+
             if (typeof window.pdfjsLib !== 'undefined') {
                 window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
             }
@@ -431,7 +440,7 @@ new class extends Component {
                 </div>
             `;
 
-            fetch(url, { credentials: 'same-origin' })
+            fetch(url, { credentials: 'same-origin', cache: 'no-store' })
                 .then(response => {
                     if (!response.ok) throw new Error('HTTP ' + response.status);
                     return response.arrayBuffer();
@@ -469,8 +478,15 @@ new class extends Component {
                         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
                         const blobUrl = URL.createObjectURL(blob);
 
+                        canvas.width = 0;
+                        canvas.height = 0;
+                        if (typeof page.cleanup === 'function') {
+                            page.cleanup();
+                        }
+
                         const img = document.createElement('img');
                         img.src = blobUrl;
+                        img.onload = () => URL.revokeObjectURL(blobUrl);
                         img.alt = `Page ${pageNum}`;
                         img.className = 'img-fluid mb-3 rounded shadow-sm d-block mx-auto';
                         img.style.width = `${$wire.zoom}%`;
@@ -602,6 +618,9 @@ new class extends Component {
                 canvas.width = viewport.width;
                 canvas.className = 'img-fluid rounded shadow-sm';
                 await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+                if (typeof page.cleanup === 'function') {
+                    page.cleanup();
+                }
 
                 const badge = document.createElement('span');
                 badge.className = 'thumb-num';
@@ -642,7 +661,7 @@ new class extends Component {
         Livewire.on('open-document-viewer', (event) => {
             const payload = Array.isArray(event) ? event[0] : event;
             const targetUrl = payload?.fileUrl || $wire.fileUrl;
-            setTimeout(() => renderPdfDocument(targetUrl), 200);
+            renderPdfDocument(targetUrl);
         });
 
         // Listener for triggering browser printing via hidden iframe

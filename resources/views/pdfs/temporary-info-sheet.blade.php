@@ -365,7 +365,7 @@
         </table>
 
         {{-- Structured 3-Group Information Box --}}
-        <table c lass="info-sheet-box">
+        <table class="info-sheet-box">
             <tr class="box-banner-row">
                 <th>Scholar Information Record</th>
             </tr>
@@ -417,16 +417,16 @@
                                 <span class="field-value">{{ $scholar->email_address ?: '—' }}</span>
                             </td>
                         </tr>
-                        </ta ble>
+                    </table>
                 </td>
             </tr>
 
-            {{-- Group 2: Sc holarship Information --}}
-            <tr class="secti   on-header-row">
-                <th>2. Scholarsh ip Information</th>
+            {{-- Group 2: Scholarship Information --}}
+            <tr class="section-header-row">
+                <th>2. Scholarship Information</th>
             </tr>
             <tr>
-                <td clas s="section-body-cell">
+                <td class="section-body-cell">
                     <table class="fields-grid-table">
                         <tr>
                             <td>
@@ -474,8 +474,8 @@
                 </td>
             </tr>
 
-            {{-- Group 3: Addres s --}}
-            <tr class="section-h  eader-row">
+            {{-- Group 3: Address --}}
+            <tr class="section-header-row">
                 <th>3. Address</th>
             </tr>
             <tr>
@@ -520,7 +520,7 @@
         </div>
 
         {{-- Footer --}}
-        <table c lass="sheet-footer-table">
+        <table class="sheet-footer-table">
             <tr>
                 <td>Temporary Scholar Information Sheet &bull; DOST-SEI Region XI (DOSTorage)</td>
                 <td class="text-right">Generated: {{ now('Asia/Manila')->format('M d, Y h:i A') }} (PHT)</td>

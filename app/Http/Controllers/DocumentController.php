@@ -47,7 +47,26 @@ class DocumentController extends Controller
             abort(404, 'File not found on server.');
         }
 
-        return response()->download($absolutePath, $fileName ?? basename($absolutePath));
+        return response()->download(
+            $absolutePath,
+            $fileName ?? basename($absolutePath),
+            $this->noStoreHeaders()
+        )->setPrivate();
+    }
+
+    /**
+     * Headers that keep streamed document bytes out of browser HTTP caches.
+     *
+     * @return array<string, string>
+     */
+    private function noStoreHeaders(): array
+    {
+        return [
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+            'Pragma' => 'no-cache',
+            'Expires' => '0',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
     }
 
     /**
@@ -59,8 +78,9 @@ class DocumentController extends Controller
 
         $relativePath = null;
         $fileName = null;
+        $version = null;
 
-        $doc = Document::where('uuid', $id)->first();
+        $doc = Document::with('currentVersion')->where('uuid', $id)->first();
         if ($doc) {
             $version = $doc->currentVersion;
             $relativePath = $version?->file_path;
@@ -80,14 +100,12 @@ class DocumentController extends Controller
         $lastModified = file_exists($absolutePath) ? filemtime($absolutePath) : time();
         $versionKey = $version ? ($version->id.'-'.$version->version_number) : $id;
         $etag = '"'.md5($versionKey.'-'.$lastModified).'"';
+        $noStoreHeaders = $this->noStoreHeaders();
 
         // Check if client sent If-None-Match header matching current ETag
         $ifNoneMatch = request()->header('If-None-Match');
         if ($ifNoneMatch && (trim($ifNoneMatch) === $etag || trim($ifNoneMatch) === '*')) {
-            return response()->noContent(304, [
-                'ETag' => $etag,
-                'Cache-Control' => 'private, no-cache, revalidate',
-            ]);
+            return response()->noContent(304, ['ETag' => $etag] + $noStoreHeaders);
         }
 
         $mimeType = (function_exists('mime_content_type') ? @mime_content_type($absolutePath) : null)
@@ -97,8 +115,7 @@ class DocumentController extends Controller
             'Content-Type'        => $mimeType,
             'Content-Disposition' => 'inline; filename="' . ($fileName ?? basename($absolutePath)) . '"',
             'ETag'                => $etag,
-            'Cache-Control'       => 'private, no-cache, revalidate',
-        ]);
+        ] + $noStoreHeaders)->setPrivate();
     }
 
     public function deleteDocument(string|int $documentId)
@@ -157,6 +174,9 @@ class DocumentController extends Controller
         $headers = [
             'Content-Type' => 'application/zip',
             'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+            'Pragma' => 'no-cache',
+            'Expires' => '0',
+            'X-Content-Type-Options' => 'nosniff',
         ];
         if ($fileSize !== false) {
             $headers['Content-Length'] = (string) $fileSize;
@@ -213,6 +233,9 @@ class DocumentController extends Controller
         $headers = [
             'Content-Type' => 'application/zip',
             'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+            'Pragma' => 'no-cache',
+            'Expires' => '0',
+            'X-Content-Type-Options' => 'nosniff',
         ];
         if ($fileSize !== false) {
             $headers['Content-Length'] = (string) $fileSize;

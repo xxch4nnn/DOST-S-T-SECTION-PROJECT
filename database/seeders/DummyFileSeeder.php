@@ -41,12 +41,21 @@ class DummyFileSeeder extends Seeder
     private const SEMESTERS = ['1st Semester', '2nd Semester'];
 
     /**
+     * Keep full-seed runs light after the scholar stress fixture grew to
+     * 50,000 rows (two PDFs per scholar would otherwise copy ~15 GB). The
+     * earliest scholars (the original fixtures and any real seed rows) still
+     * receive their documents.
+     */
+    private const MAX_SCHOLARS_WITH_FILES = 200;
+
+    /**
      * Run the database seeds.
      *
-     * Gives every scholar in the database a Certificate of Registration and a
-     * Certificate of Grades. The sample PDF bytes are copied into local storage
-     * under a fresh UUID (ADR-005), exactly like DocumentSeeder, and the
-     * metadata is varied per scholar so the rows are not identical.
+     * Gives the first MAX_SCHOLARS_WITH_FILES scholars a Certificate of
+     * Registration and a Certificate of Grades. The sample PDF bytes are copied
+     * into local storage under a fresh UUID (ADR-005), exactly like
+     * DocumentSeeder, and the metadata is varied per scholar so the rows are not
+     * identical.
      *
      * Re-runs are safe: a scholar that already owns a document of a given type
      * is skipped instead of duplicated.
@@ -57,6 +66,7 @@ class DummyFileSeeder extends Seeder
 
         $scholars = Scholar::query()
             ->orderBy('id')
+            ->limit(self::MAX_SCHOLARS_WITH_FILES)
             ->get(['id', 'last_name', 'year_of_award']);
 
         if ($scholars->isEmpty()) {

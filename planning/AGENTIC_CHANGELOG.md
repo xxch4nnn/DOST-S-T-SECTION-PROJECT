@@ -517,3 +517,36 @@ esources/views/components/notification-toast.blade.php, CHANGELOG.md
 - **Commit/PR:** N/A (local, uncommitted)
 - **Summary:** Made `.lockInPlace` sticky in `resources/css/components/_scholars-page.scss` (`position: sticky; top: 0; z-index: 20`) so the scholars page header, Add Scholar button, search field and batch toolbar stay visible while the year folders scroll inside the layout's single `<main>` scroll container. The wrapper became an opaque `#f4f6fa` flex column (same fill as `.main-canvas`) with child margins collapsed into a `1.5rem` gap plus `1.5rem` bottom padding, so folder cards slide underneath rather than showing through the gaps; `z-index: 20` sits below the scholar drawer/document viewer/batch export modal (1040-1090) and above the cards. Deliberately did **not** wrap `.year-folders-stack` in its own scroll container. Verified `stylelint resources/css/components/_scholars-page.scss` clean and `npm run build` green (compiled rule confirmed in `public/build/assets/app-*.css`).
 - **Linked:** `resources/css/components/_scholars-page.scss`, `resources/views/livewire/scholars/index.blade.php`, `CHANGELOG.md`
+
+## 2026-12-17
+- **Date:** 2026-12-17
+- **Time:** 12:05:37 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode (DeepSeek V4.1 Flash)
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** refactor (Scholars Directory client-side rendering restore + backend fixes)
+- **Commit/PR:** N/A (local, uncommitted)
+- **Summary:** Completed the Scholars Directory client-render refactor. Backend: fixed `Index::scholarQuery()` returning a Builder (was `->get()`), fixed `getScholarsForYear()`/`getAllScholarIds()`/`toCardPayload()` qualification and plain strings, rewrote `deleteScholars()` to pre-resolve affected years and return `{deleted, years}`, normalized `getYearFolders()` payloads, added `#[Renderless] getSelectFilterOptions()` (scholarships, scholarshipTypes, clearanceStatuses, regions, provinces with `region_id`), added `ClearanceStatus::getClearedId()` and `ScholarObserver` `scholars:version` cache bumps. Frontend: replaced the inline Blade script with static shell (`data-user-id`, `#scholarsFoldersLoading`) and four documented ES modules imported by `app.js`: `data.js` (Livewire requests, generation stale-guard, page/year/ID/scroll caches, selection Set), `render.js` (pure DOM builders/states), `index.js` (`ScholarsPage` boot/destroy, named-constant listener registry, `initializePage()`, XOR filter/batch bars, 21-card chunks, one sentinel auto-load then Load more + `loadAllChunks()`, right-click selection, left-click `Livewire.dispatch('open-scholar-drawer')`, delete flow), `batch-export.js` (modal, Echo private channel `scholar-exports.{userId}.{exportId}`, progress, jsPDF/PDF.js print, signed-URL handoff to `index.js` -> `render.js` anchor click). Deleted `resources/js/scholars/cache.js` (merged into `data.js`). CSS: filter bar, loading bar, empty states, load-more footer, selected card, reduced motion, `[hidden]` safety. Verified `npm run build` green; targeted scholar route test returns 200; full test suite has pre-existing unrelated failures; `pint --test` and `lint:css` show existing unrelated style issues.
+- **Linked:** `app/Livewire/Scholars/Index.php`, `app/Models/ClearanceStatus.php`, `app/Models/Scholar.php`, `app/Observers/ScholarObserver.php`, `resources/views/livewire/scholars/index.blade.php`, `resources/js/app.js`, `resources/js/scholars/{data,render,index,batch-export}.js`, `resources/css/components/_scholars-page.scss`, `CHANGELOG.md`
+
+## 2026-12-17
+- **Date:** 2026-12-17
+- **Time:** 12:32:38 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode (DeepSeek V4.1 Flash)
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** refactor (Scholars Directory per-folder sentinel paging + filter bar redesign switch)
+- **Commit/PR:** N/A (local, uncommitted)
+- **Summary:** Moved scroll-triggered chunk loading from one global `#scholarsLoadSentinel` to per-folder sentinel elements rendered inside each open folder body (`RenderScholars.showFolderSentinel`/`hideFolderSentinel`). `ScholarsPage` now watches folder sentinels with one `IntersectionObserver`, ignores closed folders, never auto-opens folders, and loads page 2+ only for the specific open folder whose sentinel scrolled into view (one auto-load per folder, then "Load more" / "Load all remaining"). Removed the old `loadNextChunk()` ladder, `rearmSentinel()`, `stopObservingSentinel()` and the blade sentinel. Filter selects no longer say "All ..." (`Scholarship Programs`, `Program Types`, `Clearance Statuses`, `Regions`, `Provinces`). Added developer boolean `USE_EQUAL_WIDTH_FILTER_SELECTS = false` in `index.js`; default design 2 renders the filter bar as a nowrap flex row where each `<select>` is measured to its currently selected option (`RenderScholars.fitFilterSelectsToContent`) and capped at 60% of the bar (leaving 1/5 of the bar free on each side) with ellipsis for long region/province names. Setting the boolean to `true` adds `scholar-filter-bar--equal-width` and restores the equal-width 5-column grid (design 1). `npm run build` green; `stylelint resources/css/components/_scholars-page.scss` clean.
+- **Linked:** `resources/js/scholars/index.js`, `resources/js/scholars/render.js`, `resources/css/components/_scholars-page.scss`, `resources/views/livewire/scholars/index.blade.php`, `CHANGELOG.md`
+
+## 2026-12-17
+- **Date:** 2026-12-17
+- **Time:** 15:20:22 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode (DeepSeek V4.1 Flash)
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** seeder expansion (50,000-scholar stress fixture)
+- **Commit/PR:** N/A (local, uncommitted)
+- **Summary:** Expanded `DummyScholarSeeder` to 50,000 scholars and 150 unique names per male-first/female-first/middle/last pool (verified via reflection: 150 each, unique; ~33.7M full-name combinations). Replaced cursor-based naming (only ~4,500 unique combos at 150 names) with seeded random draws + collision retries; changed inserts to 1,000-row chunks inside one transaction with manual `fts_search_data` and contacts/SPAS idempotency skip (skips existing `spas_no` and `contact_number`, covering older 150-row datasets) + single `scholars:version` bump. Sanitized dummy email local parts. Capped `DummyFileSeeder` to first 200 scholars to avoid 100k PDFs (~15 GB) on full seed; validated on throwaway SQLite via `migrate:fresh --seed` (50,000 dummy / 50,010 total, 0 duplicate names/contacts/SPAS, 17 regions, 82 provinces, 27 years, 0 null fts) and idempotent re-run (0 added, 6.3 s); `pint --test` clean.
+- **Linked:** `database/seeders/DummyScholarSeeder.php`, `database/seeders/DummyFileSeeder.php`, `CHANGELOG.md`

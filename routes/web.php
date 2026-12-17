@@ -66,18 +66,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/notifications', NotificationsIndex::class)->name('notifications.index');
     });
 
+    // Admin Records CRUD
     Route::middleware('permission:createAdminRecords')->group(function () {
         Route::get('/admin-records/create', AdminRecordsCreate::class)->name('admin-records.create');
     });
-
     Route::middleware('permission:viewAdminRecords')->group(function () {
         Route::get('/admin-records/{record}', AdminRecordsShow::class)->name('admin-records.show');
     });
-
     Route::middleware('permission:editAdminRecords')->group(function () {
         Route::get('/admin-records/{record}/edit', AdminRecordsEdit::class)->name('admin-records.edit');
     });
 
+    // Viewing audit logs
     Route::middleware('permission:viewAuditLogs')->group(function () {
         Route::get('/audit-logs', AuditLogsIndex::class)->name('audit-logs.index');
     });

@@ -957,7 +957,11 @@ new class extends Component {
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
 
-        return canvas.toDataURL('image/jpeg', quality);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        canvas.width = 0;
+        canvas.height = 0;
+
+        return dataUrl;
     }
 
     async function appendImagePageToPdf(doc, imgData, jsPDF) {
@@ -990,6 +994,41 @@ new class extends Component {
         const y = (pageHeight - imgHeight) / 2;
 
         doc.addImage(compressedImgData, 'JPEG', x, y, imgWidth, imgHeight, undefined, 'NONE');
+
+        return doc;
+    }
+
+    /**
+     * Adds an already-encoded JPEG page straight to a jsPDF doc without a
+     * second decode/re-encode round trip.
+     */
+    function appendJpegPageToPdf(doc, imgData, width, height, jsPDF) {
+        const isLandscape = width > height;
+        const orientation = isLandscape ? 'landscape' : 'portrait';
+        const pageWidth = isLandscape ? 297 : 210;
+        const pageHeight = isLandscape ? 210 : 297;
+
+        if (!doc) {
+            doc = new jsPDF({
+                orientation: orientation,
+                unit: 'mm',
+                format: 'a4'
+            });
+        } else {
+            doc.addPage('a4', orientation);
+        }
+
+        const imgWidth = pageWidth;
+        let imgHeight = (height * imgWidth) / width;
+
+        if (imgHeight > pageHeight) {
+            imgHeight = pageHeight;
+        }
+
+        const x = (pageWidth - imgWidth) / 2;
+        const y = (pageHeight - imgHeight) / 2;
+
+        doc.addImage(imgData, 'JPEG', x, y, imgWidth, imgHeight, undefined, 'NONE');
 
         return doc;
     }
@@ -1132,7 +1171,7 @@ new class extends Component {
             onProgress?.(fileBasePercent, `Merging file ${fileIdx + 1} of ${urls.length}...`);
             console.log(`[mergeFiles] (${fileIdx + 1}/${urls.length}) Fetching: ${url}`);
 
-            const response = await fetch(url, { credentials: 'same-origin' });
+            const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
             if (!response.ok) {
                 throw new Error(`Failed to fetch file (${response.status}): ${url}`);
             }
@@ -1161,30 +1200,41 @@ new class extends Component {
             }
 
             const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-            const totalPages = Math.max(pdf.numPages, 1);
-            const perPagePercent = perFilePercent / totalPages;
-            console.log(`[mergeFiles] (${fileIdx + 1}/${urls.length}) Rendering ${pdf.numPages} page(s)...`);
+            try {
+                const totalPages = Math.max(pdf.numPages, 1);
+                const perPagePercent = perFilePercent / totalPages;
+                console.log(`[mergeFiles] (${fileIdx + 1}/${urls.length}) Rendering ${pdf.numPages} page(s)...`);
 
-            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-                const page = await pdf.getPage(pageNum);
-                const viewport = page.getViewport({ scale: 2.0 });
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    const page = await pdf.getPage(pageNum);
+                    const viewport = page.getViewport({ scale: 2.0 });
 
-                const canvas = document.createElement('canvas');
-                const context = canvas.getContext('2d');
-                canvas.height = viewport.height;
-                canvas.width = viewport.width;
+                    const canvas = document.createElement('canvas');
+                    const context = canvas.getContext('2d');
+                    canvas.height = viewport.height;
+                    canvas.width = viewport.width;
 
-                await page.render({ canvasContext: context, viewport: viewport }).promise;
-                const imgData = canvas.toDataURL('image/jpeg', 0.90);
+                    await page.render({ canvasContext: context, viewport: viewport }).promise;
+                    const imgData = canvas.toDataURL('image/jpeg', 0.90);
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    if (typeof page.cleanup === 'function') {
+                        page.cleanup();
+                    }
 
-                doc = await appendImagePageToPdf(doc, imgData, jsPDF);
+                    doc = appendJpegPageToPdf(doc, imgData, viewport.width, viewport.height, jsPDF);
 
-                const currentPercent = fileBasePercent + (pageNum * perPagePercent);
-                onProgress?.(
-                    currentPercent,
-                    `Merging file ${fileIdx + 1} of ${urls.length} (Page ${pageNum}/${pdf.numPages})...`
-                );
-                console.log(`[mergeFiles]   -> Added page ${pageNum}/${pdf.numPages}`);
+                    const currentPercent = fileBasePercent + (pageNum * perPagePercent);
+                    onProgress?.(
+                        currentPercent,
+                        `Merging file ${fileIdx + 1} of ${urls.length} (Page ${pageNum}/${pdf.numPages})...`
+                    );
+                    console.log(`[mergeFiles]   -> Added page ${pageNum}/${pdf.numPages}`);
+                }
+            } finally {
+                if (typeof pdf.destroy === 'function') {
+                    await pdf.destroy();
+                }
             }
         }
 
@@ -1193,6 +1243,7 @@ new class extends Component {
         }
 
         const mergedBlob = doc.output('blob');
+        doc = null;
         console.log(`[mergeFiles] Compiled singular PDF Blob (${mergedBlob.size} bytes).`);
         onProgress?.(100, 'Ready to print');
 

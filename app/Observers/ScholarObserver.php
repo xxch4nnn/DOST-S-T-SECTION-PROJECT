@@ -21,6 +21,7 @@ class ScholarObserver
     public function created(Scholar $scholar): void
     {
         $this->writeAudit('created', $scholar, before: null, after: $scholar->toArray());
+        $this->bumpCacheVersion();
     }
 
     public function updated(Scholar $scholar): void
@@ -37,6 +38,7 @@ class ScholarObserver
         );
 
         Cache::forget("all_scholars");
+        $this->bumpCacheVersion();
     }
 
     public function saving(Scholar $scholar)
@@ -70,6 +72,7 @@ class ScholarObserver
     {
         $this->writeAudit('deleted', $scholar, before: $scholar->toArray(), after: null);
         Cache::forget("all_scholars");
+        $this->bumpCacheVersion();
     }
 
     /**
@@ -92,5 +95,13 @@ class ScholarObserver
             'after_payload' => $after,
             'ip_address' => request()->ip() ?? '127.0.0.1',
         ]);
+    }
+
+    private function bumpCacheVersion(){
+        // Sets the new version to 1 if no version previously existed.
+        $newVersion = Cache::get('scholars:version', 1) + 1;
+
+        // Sets the new cache to the incremented version.
+        Cache::forever('scholars:version', $newVersion);
     }
 }

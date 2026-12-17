@@ -15,8 +15,17 @@ class ClearanceStatus extends Model
         return $this->hasMany(Scholar::class, 'clearance_status_id');
     }
 
-    public function getClearanceStatuses(): array {
-        return ClearanceStatus::select(['id', 'name'])
+    public static function getClearanceStatuses(): array {
+        return self::select(['id', 'name'])
             ->toArray();
+    }
+
+    /**
+     * Gets the ID of a record with the name of "Cleared."
+     * @return int
+     */
+    public static function getClearedId(): int {
+        $id = self::where('name', 'Cleared')->value('id');
+        return $id === null ? 0 : (int) $id;
     }
 }
