@@ -1,28 +1,34 @@
 <?php
 
+use App\Models\ClearanceStatus;
 use App\Models\Scholar;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
+use Livewire\Attributes\Renderless;
 use Livewire\Volt\Component;
 
-new class extends Component
-{
-    public string $query = '';
-
+new class extends Component {
     public $item;
 
     /** Empty until backend persistence (#85); no production-visible mock identity. */
     public array $recentSearches = [];
+
+    /** Maximum number of results returned per query. */
+    private const SEARCH_LIMIT = 5;
+
+    /** How long a scholar search payload stays cached (in minutes). */
+    private const SEARCH_CACHE_MINUTES = 6;
 
     public function selectScholar(int|string $scholarId): void
     {
         $this->dispatch('open-scholar-drawer', scholarId: $scholarId);
     }
 
+    // Opencode, keep this functiion and feature. It will serve as dead code but as legacy code for a future feature to implement.
     public function clearRecentSearch(int $id): void
     {
         $this->recentSearches = array_values(array_filter(
             $this->recentSearches,
-            fn ($item) => (int) $item['id'] !== $id
+            fn($item) => (int) $item['id'] !== $id
         ));
     }
 
@@ -31,180 +37,266 @@ new class extends Component
         $this->recentSearches = [];
     }
 
+    /**
+     * The search bar is now fully client-side (resources/js/file-search/index.js
+     * owns the input listener and the debounce), so nothing is queried while the
+     * component renders. Results are requested on demand through
+     * searchInScholars() / searchInAdministrativeRecords().
+     *
+     * @return array<string, mixed>
+     */
     public function with(): array
     {
-        $results = [];
+        return [];
+    }
 
-        if (trim($this->query) !== '') {
-            $searchTerm = trim($this->query);
-            $like = '%'.$searchTerm.'%';
+    /**
+     * Shapes one scholar row into the small, PII-safe payload the browser renders
+     * inside a `.search-result-item`.
+     *
+     * `result_type` is echoed back to the client so render.js can stamp the
+     * `data-result-type` attribute that index.js uses to decide which drawer to
+     * open (scholar drawer vs. administrative file drawer).
+     *
+     * @param  Scholar  $scholar
+     * @param  int  $clearedId  Resolved once per query (avoids a lookup per row).
+     * @return array<string, mixed>
+     */
+    private function toCardPayload(Scholar $scholar, int $clearedId): array
+    {
+        $statusName = trim((string) ($scholar->clearance_status_name ?? ''));
+        $isCleared = $clearedId > 0 && (int) ($scholar->clearance_status_id ?? 0) === $clearedId;
 
-            // Scholar fields + document_versions filename/type (Q09=A / UUID shape).
-            $dbResults = Scholar::query()
-                ->with(['scholarship', 'scholarshipType', 'clearanceStatus'])
-                ->where(function ($q) use ($like) {
-                    $q->where('first_name', 'like', $like)
-                        ->orWhere('last_name', 'like', $like)
-                        ->orWhere('middle_name', 'like', $like)
-                        ->orWhere('spas_no', 'like', $like)
-                        ->orWhere('year_of_award', 'like', $like)
-                        ->orWhere('email_address', 'like', $like)
-                        ->orWhere('contact_number', 'like', $like)
-                        ->orWhereHas('documents', function ($dq) use ($like) {
-                            $dq->where('status', 'active')
-                                ->whereHas('versions', function ($vq) use ($like) {
-                                    $vq->where('original_filename', 'like', $like)
-                                        ->orWhere('stored_filename', 'like', $like)
-                                        ->orWhereHas('fileType', function ($ft) use ($like) {
-                                            $ft->where('name', 'like', $like);
-                                        });
-                                });
-                        });
-                })
-                ->limit(5)
-                ->get();
-
-            foreach ($dbResults as $scholar) {
-                $results[] = [
-                    'id' => $scholar->id,
-                    'last_name' => $scholar->last_name,
-                    'first_name' => $scholar->first_name,
-                    'middle_name' => $scholar->middle_name,
-                    'spas_no' => $scholar->spas_no ?? '—',
-                    'program_type' => $scholar->scholarship->name ?? '—',
-                    'program_level' => $scholar->scholarshipType->name ?? ($scholar->program ?? '—'),
-                    'status' => $scholar->clearanceStatus->name ?? 'Not Cleared',
-                    'status_class' => ($scholar->clearanceStatus->name ?? '') === 'Cleared' ? 'badge-status-cleared' : 'badge-status-not-cleared',
-                ];
-            }
-        }
-    
         return [
-            'searchResults' => $results,
+            'id' => (int) $scholar->id,
+            'last_name' => (string) trim((string) $scholar->last_name),
+            'first_name' => (string) trim((string) $scholar->first_name),
+            'middle_name' => (string) trim((string) ($scholar->middle_name ?? '')),
+            'generational_suffix' => (string) trim((string) ($scholar->generational_suffix ?? '')),
+            'spas_no' => filled($scholar->spas_no) ? (string) $scholar->spas_no : '—',
+            'program_type' => filled($scholar->scholarship_name) ? (string) $scholar->scholarship_name : '—',
+            'program_level' => filled($scholar->scholarship_type_name) ? (string) $scholar->scholarship_type_name : '—',
+            'status' => $statusName !== '' ? $statusName : 'Not Cleared',
+            'status_class' => $isCleared ? 'badge-status-cleared' : 'badge-status-not-cleared',
+            'result_type' => 'scholars',
         ];
+    }
+
+    /**
+     * Builds the cache key for a search payload, mirroring
+     * App\Livewire\Scholars\Index::scholarsCacheKey().
+     *
+     * Produces `scholars:v{version}:{suffix}:{md5}`, so every distinct search
+     * term gets its own entry and a ScholarObserver version bump invalidates
+     * all of them at once.
+     *
+     * @param  string  $suffix  Logical payload name (e.g. "search").
+     * @param  string  $searchString  Raw user input.
+     * @return string
+     */
+    private function scholarsCacheKey(string $suffix, string $searchString): string
+    {
+        $version = (int) Cache::get('scholars:version', 1);
+        $hash = md5(mb_strtolower(trim($searchString)));
+
+        return "scholars:v{$version}:{$suffix}:{$hash}";
+    }
+
+    /**
+     * Escapes a raw search string into a LIKE pattern (backslash, % and _ are
+     * treated as literal characters).
+     *
+     * @param  string  $searchString
+     * @return string
+     */
+    private function likeTerm(string $searchString): string
+    {
+        return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim($searchString)) . '%';
+    }
+
+    /**
+     * Base scholar query used by both search endpoints.
+     *
+     * @param  string  $like  Escaped LIKE pattern.
+     * @param  bool  $includeDocumentVersions  Also match document-version filenames/file types.
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    private function scholarSearchQuery(string $like, bool $includeDocumentVersions = false) : \Illuminate\Database\Eloquent\Builder
+    {
+        return Scholar::query()
+            ->leftJoin('clearance_statuses', 'scholars.clearance_status_id', '=', 'clearance_statuses.id')
+            ->leftJoin('scholarships', 'scholars.scholarship_id', '=', 'scholarships.id')
+            ->leftJoin('scholarship_types', 'scholars.scholarship_type_id', '=', 'scholarship_types.id')
+            ->select([
+                'scholars.id',
+                'scholars.last_name',
+                'scholars.first_name',
+                'scholars.middle_name',
+                'scholars.generational_suffix',
+                'scholars.spas_no',
+                'scholars.clearance_status_id',
+                'scholarships.name as scholarship_name',
+                'scholarship_types.name as scholarship_type_name',
+                'clearance_statuses.name as clearance_status_name',
+            ])
+            ->where(function ($q) use ($like, $includeDocumentVersions) {
+                foreach ([
+                    'scholars.last_name',
+                    'scholars.first_name',
+                    'scholars.middle_name',
+                    'scholars.generational_suffix',
+                    'scholars.spas_no',
+                    'scholarships.name',
+                    'scholarship_types.name',
+                    'scholars.email_address',
+                    'scholars.contact_number',
+                ] as $column) {
+                    $q->orWhere($column, 'LIKE', $like);
+                }
+
+                // If a person passes a document, search for said document and find the owner.
+                // Only enabled by searchInScholarsFull() — see its docblock.
+                if ($includeDocumentVersions) {
+                    $q->orWhereHas('documents', function ($dq) use ($like) {
+                        $dq->where('status', 'active')
+                            ->whereHas('versions', function ($vq) use ($like) {
+                                $vq->where('original_filename', 'LIKE', $like)
+                                    ->orWhere('stored_filename', 'LIKE', $like)
+                                    ->orWhereHas('fileType', function ($ft) use ($like) {
+                                        $ft->where('name', 'LIKE', $like);
+                                    });
+                            });
+                    });
+                }
+            });
+    }
+
+    /**
+     * Search scholars by name, SPAS number, scholarship program/type, email or
+     * contact number. Cached for six minutes under `scholars:v{n}:search:{hash}`.
+     *
+     * Called by resources/js/file-search/data.js through `$wire`.
+     *
+     * @param  string  $searchString
+     * @return array<int, array<string, mixed>>
+     */
+    #[Renderless]
+    public function searchInScholars(string $searchString = ''): array
+    {
+        $searchTerm = trim($searchString);
+
+        if ($searchTerm === '') {
+            return [];
+        }
+
+        return Cache::remember(
+            $this->scholarsCacheKey('search', $searchTerm),
+            now()->addMinutes(self::SEARCH_CACHE_MINUTES),
+            function () use ($searchTerm) {
+                $clearedId = ClearanceStatus::getClearedId();
+
+                return $this->scholarSearchQuery($this->likeTerm($searchTerm))
+                    ->orderBy('scholars.last_name')
+                    ->orderBy('scholars.first_name')
+                    ->orderBy('scholars.id')
+                    ->limit(self::SEARCH_LIMIT)
+                    ->get()
+                    ->map(fn (Scholar $scholar) => $this->toCardPayload($scholar, $clearedId))
+                    ->all();
+            }
+        );
+    }
+
+    /**
+     * EXPERIMENTAL — intentionally NOT wired to the frontend.
+     *
+     * Same as searchInScholars(), but it also matches the owner of a document by
+     * the document version's original filename, stored filename or file type.
+     * That extra `orWhereHas()` chain is far too slow to run on every keystroke
+     * against the 50,000-scholar stress dataset (the original implementation
+     * exceeded 30 seconds), so it is left uncached and callable only for
+     * benchmarking/experimentation until it is optimised.
+     *
+     * @param  string  $searchString
+     * @return array<int, array<string, mixed>>
+     */
+    #[Renderless]
+    public function searchInScholarsFull(string $searchString = ''): array
+    {
+        $searchTerm = trim($searchString);
+
+        if ($searchTerm === '') {
+            return [];
+        }
+
+        $clearedId = ClearanceStatus::getClearedId();
+
+        return $this->scholarSearchQuery($this->likeTerm($searchTerm), true)
+            ->orderBy('scholars.last_name')
+            ->orderBy('scholars.first_name')
+            ->orderBy('scholars.id')
+            ->limit(self::SEARCH_LIMIT)
+            ->get()
+            ->map(fn (Scholar $scholar) => $this->toCardPayload($scholar, $clearedId))
+            ->all();
+    }
+
+    /**
+     * Placeholder endpoint for the "Administrative Files" category tab.
+     *
+     * resources/js/file-search/data.js::searchAdminFiles() already calls this
+     * method, and render.js already stamps `data-result-type="admin"` on those
+     * items, so the routing works the moment an administrative records backend
+     * exists (the current App\Livewire\AdminRecords\Index still references a
+     * missing App\Models\AdministrativeRecord model and uses mock cards).
+     *
+     * @param  string  $searchString
+     * @return array<int, array<string, mixed>>
+     */
+    #[Renderless]
+    public function searchInAdministrativeRecords(string $searchString = ''): array
+    {
+        // TODO: query the administrative records backend once the model,
+        // migration and payload shape are defined.
+        return [];
     }
 }; ?>
 
-@php
-    $hasQuery = trim($query) !== '';
-    $hasRecent = count($recentSearches) > 0;
-@endphp
+{{--
+    STATIC SHELL ONLY.
 
-<div class="file-search" x-data="{ focused: false }" @click.away="focused = false">
-    <div class="file-search__wrapper"
-         :class="{ 'file-search__wrapper--has-dropdown': $wire.query.trim() !== '' || (focused && @js($hasRecent)) }">
+    Every result row is created by resources/js/file-search/render.js and injected
+    into #fileSearchResults, which is `wire:ignore`d so Livewire never morphs it
+    away. The search term is owned by resources/js/file-search/index.js — the
+    input has no `wire:model`, so typing never talks to the server.
+
+    Associated JS (imported lazily by resources/js/app.js):
+      - resources/js/file-search/index.js  : input listener, debounce, category routing.
+      - resources/js/file-search/data.js   : $wire requests + stale-response guard.
+      - resources/js/file-search/render.js : builds/updates every DOM element here.
+--}}
+<div class="file-search" data-component="file-search">
+    <div class="file-search__wrapper" data-role="file-search-wrapper">
 
         {{-- Search Input Bar --}}
         <div class="file-search__input-group">
-            <i class="ph ph-magnifying-glass file-search__icon"
-               :class="{ 'file-search__icon--focused': focused && $wire.query.trim() === '' }"></i>
-            <input wire:model.live.debounce.250ms="query"
-                   @focus="focused = true"
-                   type="text"
-                   class="file-search__input"
-                   placeholder="Search Scholar file or Admin File"
-                   id="dashboard-search"
-                   autocomplete="off" />
+            <i class="ph ph-magnifying-glass file-search__icon" data-role="file-search-icon"></i>
 
-            @if(!$hasQuery && $hasRecent)
-                <button x-show="focused"
-                        wire:click="clearAllRecentSearches"
-                        class="file-search__clear-btn"
-                        type="button"
-                        aria-label="Clear recent search history"
-                        x-transition.opacity.duration.200ms
-                        style="display: none;">
-                    clear history
-                </button>
-            @endif
+            <input type="text" class="file-search__input" data-role="file-search-input" id="dashboard-search"
+                placeholder="Search Scholar file or Admin File" autocomplete="off" spellcheck="false"
+                role="combobox" aria-expanded="false" aria-controls="fileSearchResults" />
+
+            {{-- Legacy recent-search affordance; stays hidden until recent searches are persisted (#85). --}}
+            <button type="button" class="file-search__clear-btn" data-role="clear-history" hidden
+                aria-label="Clear recent search history">
+                clear history
+            </button>
         </div>
 
-        {{-- Expanded Search Results List --}}
-        <div class="file-search__dropdown"
-             x-show="$wire.query.trim() !== '' || (focused && @js($hasRecent))"
-             x-transition.opacity.duration.200ms
-             style="display: none;">
-
-            @if($hasQuery)
-                <div class="search-results-list">
-                    @forelse($searchResults as $item)
-                        <div wire:click="selectScholar({{ $item['id'] }})"
-                             class="search-result-item"
-                             role="button"
-                             tabindex="0">
-                            <div class="search-result-item__arrow">
-                                <i class="ph ph-arrow-up-right"></i>
-                            </div>
-
-                            <div class="search-result-item__name">
-                                <span class="fw-bold">{{ $item['last_name'] }},</span>
-                                <span class="text-secondary ms-1">{{ $item['first_name'] }} {{ $item['middle_name']  }}</span>
-                            </div>
-
-                            <div class="search-result-item__spas">
-                                <span class="fw-bold text-dark me-1">SPAS ID:</span>
-                                <span class="text-secondary">{{ $item['spas_no'] }}</span>
-                            </div>
-
-                            <div class="search-result-item__program">
-                                <span class="fw-bold text-dark me-1">{{ $item['program_type'] }}</span>
-                                <span class="text-secondary">{{ $item['program_level'] }}</span>
-                            </div>
-
-                            <div class="search-result-item__status">
-                                <span class="badge {{ $item['status_class'] }} rounded-pill px-3 py-1.5 fs-7">
-                                    {{ $item['status'] }}
-                                </span>
-                            </div>
-                        </div>
-                    @empty
-                        <div class="p-3 text-center text-muted small">
-                            No scholar or administrative records found.
-                        </div>
-                    @endforelse
-                </div>
-            @elseif($hasRecent)
-                <div class="search-results-list">
-                    @foreach($recentSearches as $item)
-                        <div wire:click="selectScholar({{ $item['id'] }})"
-                             class="search-result-item search-result-item--recent"
-                             role="button"
-                             tabindex="0">
-                            <div class="search-result-item__arrow search-result-item__arrow--history">
-                                <i class="ph ph-clock-counter-clockwise"></i>
-                            </div>
-
-                            <div class="search-result-item__name">
-                                <span class="fw-bold">{{ $item['last_name'] }},</span>
-                                <span class="text-secondary ms-1">{{ $item['first_name'] }}</span>
-                            </div>
-
-                            <div class="search-result-item__spas">
-                                <span class="fw-bold text-dark me-1">SPAS ID:</span>
-                                <span class="text-secondary">{{ $item['spas_no'] }}</span>
-                            </div>
-
-                            <div class="search-result-item__program">
-                                <span class="fw-bold text-dark me-1">{{ $item['program_type'] }}</span>
-                                <span class="text-secondary">{{ $item['program_level'] }}</span>
-                            </div>
-
-                            <div class="search-result-item__status">
-                                <span class="badge badge-status-history rounded-pill px-3 py-1.5 fs-7">
-                                    {{ $item['status'] }}
-                                </span>
-                            </div>
-
-                            <button wire:click.stop="clearRecentSearch({{ $item['id'] }})"
-                                    class="search-result-item__close"
-                                    type="button"
-                                    aria-label="Remove from recent searches">
-                                <i class="ph ph-x"></i>
-                            </button>
-                        </div>
-                    @endforeach
-                </div>
-            @endif
+        {{-- Expanded Search Results List (populated client-side) --}}
+        <div class="file-search__dropdown" data-role="file-search-dropdown" hidden>
+            <div class="search-results-list" id="fileSearchResults" data-role="search-results" wire:ignore
+                aria-live="polite"></div>
         </div>
     </div>
 </div>

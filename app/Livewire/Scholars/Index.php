@@ -484,7 +484,7 @@ class Index extends Component
     /**
      * Shapes one scholar row into the small, PII-safe payload the browser renders on a card.
      *
-     * @param \App\Models\Scholar $scholar
+     * @param Scholar $scholar
      * @return array<string, mixed>
      */
     private function toCardPayload(Scholar $scholar): array{

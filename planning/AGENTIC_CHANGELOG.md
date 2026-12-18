@@ -20,6 +20,28 @@ Required fields on every entry (newest first under the day heading):
 
 Timezone default: **Asia/Manila (+08:00)**. Do not omit Time or User.
 
+## 2026-12-18
+
+- **Date:** 2026-12-18
+- **Time:** 15:07:47 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** code refactor (client-side rendering)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Refactored the dashboard file-search into a static Blade shell + lazily loaded ES modules (`resources/js/file-search/{index,data,render}.js`); `with()` no longer queries, `$query`/`wire:model` removed so `index.js` owns the input debounce, `data.js` adds a `FileSearchSource` enum and `_guarded()` stale guard, `render.js` stamps `data-result-type` on rows, and the component adds `toCardPayload()`, `scholarsCacheKey()`, cached `searchInScholars()` (6 min), experimental uncached `searchInScholarsFull()`, and the `searchInAdministrativeRecords()` stub.
+- **Linked:** `resources/views/livewire/dashboard/file-search.blade.php`, `resources/js/file-search/index.js`, `resources/js/file-search/data.js`, `resources/js/file-search/render.js`, `resources/js/app.js`, `resources/css/components/_file-search.scss`, `tests/Feature/DashboardFileSearchTest.php`, `CHANGELOG.md`
+
+- **Date:** 2026-12-18
+- **Time:** 14:43:32 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** docs update (future implementation tracking)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Recorded batch export/print performance investigation (501-scholar timings, RAM/JS-heap breakdown, cache clarification, mixed-orientation PDF options) and deferred decisions in future_implementations.
+- **Linked:** `planning/future_implementations/PRINT_DOWNLOAD_PERFORMANCE_AND_BATCH_EXPORT.md`, `planning/PDF_INFO_SHEET_PERFORMANCE_PLAN.md`
+
 ## 2026-09-04
 
 - **Date:** 2026-09-04

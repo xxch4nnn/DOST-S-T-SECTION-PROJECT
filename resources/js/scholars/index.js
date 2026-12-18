@@ -595,6 +595,13 @@ export class ScholarsPage {
 
             this.populateProvinceSelect(this.data.filters.region);
             this.refreshFilterSelectWidths();
+            RenderScholars.syncFilterSelectStates([
+                scholarship,
+                type,
+                clearance,
+                region,
+                this.elements.filterSelects.province,
+            ]);
         } catch (error) {
             console.error('[ScholarsPage] Failed to load filter options:', error);
         }
@@ -653,6 +660,7 @@ export class ScholarsPage {
             RenderScholars.setSelectValue(this.elements.filterSelects.province, '');
         }
 
+        RenderScholars.syncFilterSelectStates(Object.values(this.elements.filterSelects));
         this.refreshFilterSelectWidths();
         this.syncSelectionUI();
         await this.reloadFolders();

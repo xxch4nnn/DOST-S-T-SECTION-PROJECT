@@ -7,6 +7,13 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class Folder extends Model
 {
+
+    protected $primaryKey = 'uuid';
+
+    protected $keyType = 'string';
+
+    public $timestamps = true;
+
     protected $fillable = [
         'parent_id',
         'user_id',
@@ -19,4 +26,6 @@ class Folder extends Model
     {
         return $this->morphMany(Document::class, 'documentable');
     }
+
+    
 }

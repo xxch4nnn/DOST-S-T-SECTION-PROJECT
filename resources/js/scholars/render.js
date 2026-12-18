@@ -937,6 +937,25 @@ export default class RenderScholars {
         }
 
         selectEl.value = value === null || value === undefined ? '' : String(value);
+        this.syncFilterSelectStates([selectEl]);
+    }
+
+    /**
+     * Marks each filter `<select>` as active when it has a chosen option.
+     * CSS uses `is-filter-active` to render a gray border for unset filters
+     * and the blue selected border for set ones.
+     *
+     * @param {Array<HTMLSelectElement|null>} selectEls
+     * @returns {void}
+     */
+    static syncFilterSelectStates(selectEls) {
+        for (const selectEl of selectEls) {
+            if (!selectEl) {
+                continue;
+            }
+
+            selectEl.classList.toggle('is-filter-active', selectEl.value !== '');
+        }
     }
 
     // ------------------------------------------------------------------

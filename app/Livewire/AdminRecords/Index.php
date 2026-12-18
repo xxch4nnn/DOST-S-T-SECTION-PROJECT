@@ -2,8 +2,11 @@
 
 namespace App\Livewire\AdminRecords;
 
-use App\Models\AdministrativeRecord;
+use App\Models\Folder;
+use App\Models\Document;
+use App\Models\DocumentVersion;
 use Livewire\Component;
+use Illuminate\Database\Eloquent;
 
 class Index extends Component
 {
@@ -89,11 +92,24 @@ class Index extends Component
         $this->dispatch('open-admin-file-drawer', recordId: $recordId);
     }
 
-    public function render()
-    {
-        $query = AdministrativeRecord::query()
+    /**
+     * TODO: Make a conditional query builder that alters the joins and where clauses based on whether there is a category or a search involved\
+     * 
+     * Summary of adminQueryBuilder
+     * @param string $category
+     * @param string $search
+     * @return \Illuminate\Database\Query\Builder
+     */
+    private function adminQueryBuilder(
+        ?string $category = null, 
+        ?string $search = null
+    ): \Illuminate\Database\Query\Builder {
+
+        $query = Document::query()
+            ->leftJoin('document_versions', 'documents.uuid', '=', 'document_versions.document_uuid')
+            ->where('documentable_type', '=', Folder::class)
             ->when($this->selectedCategory, function ($q) {
-                $q->where('record_type', 'like', '%'.$this->selectedCategory.'%');
+                $q->where('document_versions.document_type', 'like', '%'.$this->selectedCategory.'%');
             })
             ->when($this->search, function ($q) {
                 $q->where(function ($sub) {
@@ -102,8 +118,27 @@ class Index extends Component
                         ->orWhere('recipient', 'like', '%'.$this->search.'%');
                 });
             })
-            ->orderBy('year', 'desc')
-            ->orderBy('created_at', 'desc');
+            ->orderBy('documents.created_at', 'desc');
+
+        return $query;
+    }
+
+    public function render()
+    {
+        $query = Document::query()
+            ->leftJoin('document_versions', 'documents.uuid', '=', 'document_versions.document_uuid')
+            ->where('documentable_type', '=', Folder::class)
+            ->when($this->selectedCategory, function ($q) {
+                $q->where('document_versions.document_type', 'like', '%'.$this->selectedCategory.'%');
+            })
+            ->when($this->search, function ($q) {
+                $q->where(function ($sub) {
+                    $sub->where('title', 'like', '%'.$this->search.'%')
+                        ->orWhere('series_number', 'like', '%'.$this->search.'%')
+                        ->orWhere('recipient', 'like', '%'.$this->search.'%');
+                });
+            })
+            ->orderBy('documents.created_at', 'desc');
 
         $records = $query->get();
 

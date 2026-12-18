@@ -19,6 +19,7 @@ return new class extends Migration
             // - Drive Files:     documentable_type = 'App\Models\Folder',  documentable_id = 'uuid-string'
             $table->string('documentable_type', 150)->nullable(false);
             $table->string('documentable_id', 45)->nullable(false);
+            $table->foreignUuid('latest_versions_id')->constrained('document_versions', 'id')->cascadeOnDelete();
 
             $table->string('status', 50)->default('active');
             $table->date('date_issued')->nullable();
