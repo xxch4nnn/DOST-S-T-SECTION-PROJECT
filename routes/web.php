@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\HealthController;
 use App\Livewire\AddFile;
 use App\Livewire\AdminRecords\Create as AdminRecordsCreate;
 use App\Livewire\AdminRecords\Edit as AdminRecordsEdit;
@@ -10,19 +11,19 @@ use App\Livewire\AdminRecords\Index as AdminRecordsIndex;
 use App\Livewire\AdminRecords\Show as AdminRecordsShow;
 use App\Livewire\AuditLogs\Index as AuditLogsIndex;
 use App\Livewire\Notifications\Index as NotificationsIndex;
-use App\Livewire\Scholars\Files\Edit as EditScholarFile;
-use App\Livewire\Scholars\Files\Add as AddScholarFile;
 use App\Livewire\Scholars\Create;
-use App\Models\ClearanceStatus;
 use App\Livewire\Scholars\Edit;
+use App\Livewire\Scholars\Files\Add as AddScholarFile;
+use App\Livewire\Scholars\Files\Edit as EditScholarFile;
 use App\Livewire\Scholars\Index;
 use App\Livewire\Scholars\Show;
+use App\Models\ClearanceStatus;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
 
 Route::redirect('/', '/login');
 
-// Route::get('/health', HealthController::class)->name('health');
+Route::get('/health', HealthController::class)->name('health');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     // Any staff role may open the dashboard shell.
@@ -35,7 +36,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/scholars/create', Create::class)->name('scholars.create');
     Route::get('/scholars/{scholar}', Show::class)->name('scholars.show');
     Route::get('/scholars/{scholar}/edit', Edit::class)->name('scholars.edit');
-    
+
     Route::middleware('permission:viewScholars')->group(function () {
         Route::get('/scholars', Index::class)->name('scholars.index');
         Route::get('/scholars/{scholar}', Show::class)->name('scholars.show');
@@ -51,9 +52,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('permission:uploadDocuments')->group(function () {
         Route::get('/add-file', AddFile::class)->name('add-file.index');
     });
-
-    // Audit Logs
-    Route::get('/audit-logs', AuditLogsIndex::class)->name('audit-logs.index');
 
     // Document View / Stream
     Route::get('/documents/{document}/view', [DocumentController::class, 'viewFile'])->name('documents.view');
@@ -90,18 +88,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->where('exportId', '[A-Za-z0-9_-]+')
         ->middleware('signed')
         ->name('scholars.exports.multiple.download');
-    
+
     Route::get('/scholars/exports/{exportId}/single-download', [DocumentController::class, 'downloadBatchSingleExport'])
         ->where('exportId', '[A-Za-z0-9_-]+')
         ->middleware('signed')
         ->name('scholars.exports.single.download');
 
-    Route::delete('/documents/{document}/delete', [DocumentController::class, 'delete'])
+    Route::delete('/documents/{document}/delete', [DocumentController::class, 'deleteDocument'])
         ->name('documents.delete');
 
     /**
      * API Routes
-     * 
+     *
      * Requirement: User ID.
      */
     Route::get('/api/get/clearance-status', [ClearanceStatus::class, 'getClearanceStatuses'])->name('api.get.clearance-status');

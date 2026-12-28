@@ -13,16 +13,26 @@ return new class extends Migration
     {
 
         Schema::create('folders', function (Blueprint $table) {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('parent_id')->nullable()->constrained('folders', 'id')->cascadeOnDelete();
-            $table->foreignId('user_id')->nullable()->constraied('users', 'id')->nullOnDelete();
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('parent_uuid')->nullable()->constrained('folders', 'uuid')->cascadeOnDelete();
+            $table->foreignId('user_id')->nullable()->constrained('users', 'id')->nullOnDelete();
             $table->string('name', 100)->nullable(false);
             $table->string('path', 500)->unique()->nullable(false);
             $table->text('description')->nullable(false);
+            $table->string('record_type', 100)->nullable();
+            $table->string('series_number', 100)->nullable();
+            $table->string('title', 255)->nullable();
+            $table->string('recipient', 150)->nullable();
+            $table->integer('year')->nullable();
+            $table->string('quarter', 10)->nullable();
+            $table->boolean('for_disposal')->default(false);
+            $table->foreignId('created_by')->nullable()->constrained('users', 'id')->nullOnDelete();
             $table->timestamps();
             $table->softDeletes();
-            $table->index('user_id');
-            $table->unique(['parent_id', 'name'], 'unique_folder_name_per_parent');
+
+            $table->unique(['parent_uuid', 'name'], 'unique_folder_name_per_parent');
+            $table->index('parent_uuid', 'folder_parent_uuid_idx');
+            $table->index('created_by', 'folder_created_by_idx');
         });
     }
 
@@ -31,6 +41,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        //
+        Schema::dropIfExists('folders');
     }
 };

@@ -47,6 +47,21 @@ const HIDE_PROGRESS_DELAY_MS = 1200;
 /** Default file name offered by the browser when the ZIP is ready. */
 const ZIP_FILE_NAME = 'Scholar_Information.zip';
 
+/** How long without a realtime progress event before polling starts (ms). */
+const REALTIME_SILENCE_TIMEOUT_MS = 5000;
+
+/** Delay between status polls once Reverb goes quiet (ms). */
+const STATUS_POLL_INTERVAL_MS = 2500;
+
+/** Consecutive "missing" status responses tolerated before giving up. */
+const MAX_MISSING_STATUS_POLLS = 3;
+
+/** How long an export may stay queued without a worker starting it (ms). */
+const QUEUE_STALL_TIMEOUT_MS = 60000;
+
+/** Hard ceiling for a processing export (job timeout 900s + grace). */
+const EXPORT_PROCESSING_TIMEOUT_MS = 16 * 60 * 1000;
+
 export default class BatchExportScholars {
     /**
      * @param {import('./data.js').default} data - The page's ScholarsData instance.
@@ -74,6 +89,9 @@ export default class BatchExportScholars {
             docsOpen: true,
             isBusy: false,
             hideTimer: null,
+            pollTimer: null,
+            silenceTimer: null,
+            abortDownload: null,
         };
 
         this.elements = this.collectElements();
@@ -248,8 +266,27 @@ export default class BatchExportScholars {
             this.state.hideTimer = null;
         }
 
+        if (typeof this.state.abortDownload === 'function') {
+            const abortDownload = this.state.abortDownload;
+            this.state.abortDownload = null;
+            abortDownload();
+        }
+
+        if (this.state.pollTimer) {
+            clearTimeout(this.state.pollTimer);
+            this.state.pollTimer = null;
+        }
+        if (this.state.silenceTimer) {
+            clearTimeout(this.state.silenceTimer);
+            this.state.silenceTimer = null;
+        }
+
         if (this.activeChannelName && window.Echo) {
-            window.Echo.leave(this.activeChannelName);
+            try {
+                window.Echo.leave(this.activeChannelName);
+            } catch (error) {
+                console.warn('[BatchExport] Failed to leave Echo channel on destroy:', error);
+            }
             this.activeChannelName = null;
         }
     }
@@ -1026,10 +1063,12 @@ export default class BatchExportScholars {
 
     /**
      * DOWNLOAD pipeline:
-     *   1. Subscribe to the private Echo channel BEFORE asking the server.
+     *   1. Subscribe to the private Echo channel when available (never blocks queueing).
      *   2. Queue the ZIP job via downloadScholars().
      *   3. Write the audit log entry.
-     *   4. Wait for the "ready" (or "failed") broadcast.
+     *   4. Race the realtime channel against a "quiet watchdog": when no Echo
+     *      event arrives for a few seconds, poll getExportStatus() instead.
+     *      Whichever reports ready/failed first wins.
      *   5. Hand the signed download URL back to index.js through onDownloadReady.
      *
      * @param {object} payload - Result of getSelectionPayload().
@@ -1045,49 +1084,248 @@ export default class BatchExportScholars {
         const channelName = `scholar-exports.${userId}.${exportId}`;
         const echo = window.Echo;
 
-        if (!echo) {
-            window.Swal?.fire({
-                title: 'Download Failed',
-                text: 'The realtime connection (Echo) is not available.',
-                icon: 'error',
-                confirmButtonText: 'Close',
-            });
-            return;
-        }
-
         let resolveFinished;
         let rejectFinished;
         const finished = new Promise((resolve, reject) => {
             resolveFinished = resolve;
             rejectFinished = reject;
         });
+        // The watchdog may settle before this function reaches `await finished`.
+        finished.catch(() => {});
+
+        let settled = false;
+        let aborted = false;
+        let pollTimer = null;
+        let silenceTimer = null;
+        let overallTimer = null;
+        let pollInFlight = false;
+        let queueAcknowledged = false;
+        let missingPolls = 0;
+        let queuedAt = Date.now();
+        let processingStartedAt = null;
+
+        const clearDownloadTimers = () => {
+            if (pollTimer) {
+                clearTimeout(pollTimer);
+                pollTimer = null;
+            }
+            if (silenceTimer) {
+                clearTimeout(silenceTimer);
+                silenceTimer = null;
+            }
+            if (overallTimer) {
+                clearTimeout(overallTimer);
+                overallTimer = null;
+            }
+            this.state.pollTimer = null;
+            this.state.silenceTimer = null;
+        };
+
+        const leaveChannel = () => {
+            if (this.activeChannelName && echo) {
+                try {
+                    echo.leave(this.activeChannelName);
+                } catch (error) {
+                    console.warn('[BatchExport] Failed to leave Echo channel:', error);
+                }
+            }
+            this.activeChannelName = null;
+        };
+
+        const settle = (outcome) => {
+            if (settled) {
+                return;
+            }
+
+            settled = true;
+            clearDownloadTimers();
+            leaveChannel();
+
+            if (outcome.type === 'ready') {
+                resolveFinished(outcome.state);
+            } else {
+                rejectFinished(new Error(outcome.message || 'Export Failed.'));
+            }
+        };
+
+        const pollOnce = async () => {
+            if (settled || pollInFlight) {
+                return;
+            }
+            pollInFlight = true;
+
+            try {
+                const status = await this.data.getExportStatus(exportId);
+                if (settled) {
+                    return;
+                }
+
+                const state = status && typeof status === 'object' ? status : { status: 'missing' };
+
+                if (state.status === 'ready') {
+                    if (!state.download_url) {
+                        settle({ type: 'failed', message: 'Export finished but no download URL was returned.' });
+                        return;
+                    }
+                    this.updateProgress(100, state.label || 'Download ready!');
+                    settle({ type: 'ready', state });
+                    return;
+                }
+
+                if (state.status === 'failed') {
+                    settle({
+                        type: 'failed',
+                        message: state.error || state.label || 'Export Failed.',
+                    });
+                    return;
+                }
+
+                if (state.status === 'missing') {
+                    // Before the server has acknowledged the queue request a missing
+                    // record is normal, not a failure.
+                    if (!queueAcknowledged) {
+                        return;
+                    }
+
+                    missingPolls += 1;
+                    if (missingPolls >= MAX_MISSING_STATUS_POLLS) {
+                        settle({
+                            type: 'failed',
+                            message: 'Export status could not be found — the export may have failed to start.',
+                        });
+                    }
+                    return;
+                }
+
+                missingPolls = 0;
+
+                if (typeof state.percent === 'number') {
+                    const shownPercent = state.status === 'queued' ? Math.max(state.percent, 2) : state.percent;
+                    this.updateProgress(shownPercent, state.label || 'Processing export...');
+                }
+
+                const now = Date.now();
+
+                if (state.status === 'queued') {
+                    if (!state.started_at && now - queuedAt >= QUEUE_STALL_TIMEOUT_MS) {
+                        settle({
+                            type: 'failed',
+                            message: 'The export is still queued — the queue worker may not be running. Please try again later.',
+                        });
+                    }
+                } else if (state.status === 'processing') {
+                    if (processingStartedAt === null) {
+                        processingStartedAt = now;
+                    }
+                    if (now - processingStartedAt >= EXPORT_PROCESSING_TIMEOUT_MS) {
+                        settle({
+                            type: 'failed',
+                            message: 'The export timed out while processing. Please try again.',
+                        });
+                    }
+                }
+            } catch (error) {
+                // One failed poll is not fatal; the next tick will retry.
+                console.warn('[BatchExport] Export status poll failed:', error);
+            } finally {
+                pollInFlight = false;
+                if (!settled) {
+                    pollTimer = setTimeout(pollOnce, STATUS_POLL_INTERVAL_MS);
+                    this.state.pollTimer = pollTimer;
+                }
+            }
+        };
+
+        const beginPolling = () => {
+            if (settled || pollTimer) {
+                return;
+            }
+
+            if (silenceTimer) {
+                clearTimeout(silenceTimer);
+                silenceTimer = null;
+                this.state.silenceTimer = null;
+            }
+
+            pollTimer = setTimeout(pollOnce, 0);
+            this.state.pollTimer = pollTimer;
+        };
+
+        const resetSilenceCountdown = () => {
+            if (settled || pollTimer) {
+                return;
+            }
+
+            if (silenceTimer) {
+                clearTimeout(silenceTimer);
+            }
+
+            silenceTimer = setTimeout(() => {
+                silenceTimer = null;
+                this.state.silenceTimer = null;
+                beginPolling();
+            }, REALTIME_SILENCE_TIMEOUT_MS);
+            this.state.silenceTimer = silenceTimer;
+        };
+
+        const handleRealtimeState = (state) => {
+            if (settled || !state) {
+                return;
+            }
+
+            resetSilenceCountdown();
+            this.updateProgress(state.percent, state.label);
+
+            if (state.status === 'ready') {
+                settle({ type: 'ready', state });
+            } else if (state.status === 'failed') {
+                settle({
+                    type: 'failed',
+                    message: state.error || state.label || 'Export Failed.',
+                });
+            }
+        };
+
+        const subscribeToRealtime = () => {
+            if (!echo) {
+                return false;
+            }
+
+            try {
+                const channel = echo.private(channelName);
+                channel.listen('.export.progress', handleRealtimeState);
+
+                if (typeof channel.error === 'function') {
+                    channel.error((error) => {
+                        console.warn('[BatchExport] Realtime channel unavailable; switching to status polling.', error);
+                        beginPolling();
+                    });
+                }
+
+                return true;
+            } catch (error) {
+                console.warn('[BatchExport] Could not subscribe to realtime channel; switching to status polling.', error);
+                return false;
+            }
+        };
 
         this.setBusy(true);
         this.showProgress(1, 'Queueing export...');
         this.activeChannelName = channelName;
+        this.state.abortDownload = () => {
+            aborted = true;
+            settled = true;
+            clearDownloadTimers();
+            leaveChannel();
+            rejectFinished(new Error('Export aborted.'));
+        };
 
         try {
-            // Subscribe before the job starts so we never miss an early progress event.
-            await new Promise((resolve, reject) => {
-                echo.private(channelName)
-                    .listen('.export.progress', (state) => {
-                        this.updateProgress(state.percent, state.label);
-
-                        if (state.status === 'ready') {
-                            echo.leave(channelName);
-                            this.activeChannelName = null;
-                            resolveFinished(state);
-                        } else if (state.status === 'failed') {
-                            echo.leave(channelName);
-                            this.activeChannelName = null;
-                            rejectFinished(new Error(
-                                state.error || state.label || 'Export Failed.'
-                            ));
-                        }
-                    })
-                    .subscribed(resolve)
-                    .error((err) => reject(err));
-            });
+            if (subscribeToRealtime()) {
+                resetSilenceCountdown();
+            } else {
+                beginPolling();
+            }
 
             // Ask Laravel to create the queue job.
             const ack = await this.data.downloadScholars(exportId, scholarIds, payload);
@@ -1096,7 +1334,17 @@ export default class BatchExportScholars {
                 throw new Error(ack?.error || 'Export job cannot be queued.');
             }
 
+            queueAcknowledged = true;
+            queuedAt = Date.now();
             this.updateProgress(2, 'Queued - waiting for a worker.');
+
+            // Last-resort ceiling even if every status poll keeps failing.
+            overallTimer = setTimeout(() => {
+                settle({
+                    type: 'failed',
+                    message: 'The export timed out while waiting for the server. Please try again.',
+                });
+            }, EXPORT_PROCESSING_TIMEOUT_MS);
 
             await this.data.writeAudit('downloaded', scholarIds, payload);
 
@@ -1116,7 +1364,14 @@ export default class BatchExportScholars {
 
             this.hideProgress(HIDE_PROGRESS_DELAY_MS);
         } catch (error) {
+            if (aborted) {
+                return;
+            }
+
             console.error('[BatchExport] ZIP download failed:', error);
+            settled = true;
+            clearDownloadTimers();
+            leaveChannel();
             this.failProgress(error.message || 'Error encountered.');
             window.Swal?.fire({
                 title: 'Download Failed',
@@ -1124,10 +1379,11 @@ export default class BatchExportScholars {
                 icon: 'error',
                 confirmButtonText: 'Close',
             });
-            echo.leave(channelName);
-            this.activeChannelName = null;
         } finally {
-            this.setBusy(false);
+            this.state.abortDownload = null;
+            if (!aborted) {
+                this.setBusy(false);
+            }
         }
     }
 

@@ -20,6 +20,80 @@ Required fields on every entry (newest first under the day heading):
 
 Timezone default: **Asia/Manila (+08:00)**. Do not omit Time or User.
 
+## 2026-12-28
+
+- **Date:** 2026-12-28
+- **Time:** 23:45:00 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** refactor (typed per-file-type document metadata) + regression fixes
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Replaced `file_types.metadata_template`/`documents.metadata` JSON with 17 nullable per-file-type metadata tables and `App\Models\DocumentMetadata\*` models keyed by `document_version_id`, plus `FileTypeMetadataService` (registry, schemas, validation, save/load/delete/replace per version, guards). Updated create migrations (nullable `file_type_class`, `documents.date_received`, `document_versions.file_type_id` index, `folders` admin fields/UUID/soft deletes), models/observers (`FileType`, `Folder`, `Document`, `DocumentVersion`), policies, `DocumentController`, routes for `Folder` ownership/UUID keys, and seeders (`FileTypeSeeder`, `DocumentSeeder`, `DummyFileSeeder`, `DocumentFixtureSeeder`). Refactored Scholar Files Add/Edit and admin-records flows to typed metadata schemas; removed `/api/metadata-options/{foreign_key}`; admin dashboard search now queries `Folder` and drawer dispatch accepts UUIDs. Also restored `HealthController` + `/health`, fixed duplicate `/audit-logs` route and Encoder permissions, fixed double-hashing in `DatabaseSeeder`/`UserSeeder`, made search LIKE escaping SQLite-portable (`ESCAPE '!'`), added `contact_number`/`email_address` to `AddFile`, fixed `Scholars\Edit` submit JS (`$wire.save()`), updated stale tests/fixtures, and added `tests/Feature/DocumentMetadataTest.php`. Verified: `php artisan test` 94 passed (451 assertions) on SQLite; fresh `migrate:fresh --seed` succeeds; `pint` applied to new/touched files.
+- **Linked:** `app/Services/Documents/FileTypeMetadataService.php`, `app/Models/DocumentMetadata/`, `database/migrations/2026_12_28_000001..000017_create_*_metadata_table.php`, `app/Models/Folder.php`, `app/Livewire/AddFile.php`, `app/Livewire/Scholars/Files/{Add,Edit}.php`, `app/Livewire/AdminRecords/`, `resources/views/livewire/dashboard/file-search.blade.php`, `resources/js/file-search/index.js`, `app/Http/Controllers/HealthController.php`, `tests/Feature/DocumentMetadataTest.php`, `CHANGELOG.md`
+
+- **Date:** 2026-12-28
+- **Time:** 23:23:00 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** batch export resilience (single-scholar drawer Reverb fallback)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Centralized persist-then-broadcast in `ScholarExportStatus::notify()` and routed the batch job, assembler progress, and single-scholar drawer through it. `resources/views/livewire/dashboard/scholar-drawer.blade.php`: `downloadScholar()` now records `processing`/`ready`/`failed` status and exposes `#[Renderless] getExportStatus()`; download JS no longer blocks on `Echo.private(...).subscribed()` (non-blocking subscribe + `.error()` fallback), adds the quiet 5s watchdog → 2.5s status polling race with idempotent `settleExport()` (3-miss missing, 16-min ceiling), clears timers/channel, and triggers the signed download from Echo, polling, or the awaited Livewire response. Changed drawer `loadScholar()` SQL comment `#` → `--` for SQLite portability. Extended `tests/Feature/BatchExportStatusTest.php` with drawer download while Reverb is down and drawer status user-scoping tests; test fixture made independent of the in-progress documents metadata column refactor.
+- **Linked:** `resources/views/livewire/dashboard/scholar-drawer.blade.php`, `app/Services/Scholar/ScholarExportStatus.php`, `app/Jobs/BuildScholarExportZip.php`, `app/Services/Scholar/ScholarZipAssembler.php`, `tests/Feature/BatchExportStatusTest.php`, `CHANGELOG.md`
+
+- **Date:** 2026-12-28
+- **Time:** 23:07:27 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** batch export resilience (Reverb/queue edge cases)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Added `ScholarExportStatus` cache record (`scholar-export:{userId}:{exportId}`, 30-min TTL) written before broadcasts by `Index::downloadScholars()` (`queued`/`failed`, atomic `reserve()` replaces the old 1-hour lock), `BuildScholarExportZip` (`processing`/`ready` with signed URL/`failed`), and `ScholarZipAssembler::reportExportProgress()`; added `#[Renderless] Index::getExportStatus()` + `data.js::getExportStatus()`. `BuildScholarExportZip` normalizes `exportId` in the constructor (fixes temp-path mismatch), makes `failed()` storage cleanup non-fatal, and persists status even when Reverb throws. `batch-export.js` `handleDownload()` decouples queueing from Echo (short/non-blocking subscribe, listener + `.error()`), adds a quiet watchdog (5s silence → 2.5s polling race, idempotent `settle()`), 3-miss `missing` failure, 60s queued-stall message, 16-min timeout, and timer/channel cleanup on settle/destroy. `DocumentController` batch export streaming uses `ob_flush()` instead of ending caller buffers. Added `tests/Feature/BatchExportStatusTest.php` (5 tests, all passing with sqlite); `npm run build` green; `pint --test` clean on touched files; full suite still has pre-existing unrelated failures (82 tests: 61 pass, 4 fail, 17 errors).
+- **Linked:** `app/Services/Scholar/ScholarExportStatus.php`, `app/Jobs/BuildScholarExportZip.php`, `app/Services/Scholar/ScholarZipAssembler.php`, `app/Livewire/Scholars/Index.php`, `app/Http/Controllers/DocumentController.php`, `resources/js/scholars/batch-export.js`, `resources/js/scholars/data.js`, `tests/Feature/BatchExportStatusTest.php`, `CHANGELOG.md`
+
+- **Date:** 2026-12-28
+- **Time:** 21:58:15 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** bug fix (Scholars Directory boot after login)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Diagnosed why Scholars Directory year folders were not queried/rendered on the first page after login: `layouts/guest.blade.php` omitted `@livewireStyles`/`@livewireScriptConfig`, so Livewire auto-injected a classic `livewire.js` alongside the Vite ESM copy and the extra Alpine initialized the post-login `wire:navigate` DOM before the ESM `component.init` hook could boot `ScholarsPage`. Added the missing directives to the guest layout and an idempotency guard (`component.el.__scholarsPage`) in `resources/js/app.js`.
+- **Linked:** `resources/views/layouts/guest.blade.php`, `resources/js/app.js`, `CHANGELOG.md`
+
+## 2026-12-21
+
+- **Date:** 2026-12-21
+- **Time:** 12:38:03 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** UI update (administrative files index)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Rebuilt the administrative-records index shell around the Scholars header/search pattern: permission-gated Add Administrative File CTA, global overview search vs category-scoped detail search, optimistic loading bar for search/category requests, and a shared empty state. Removed select-all, year checkboxes, batch toolbar, selected-card styling, and hardcoded sample cards; kept category navigation, year accordion, and card drawer clicks. Blade/SCSS only; no Livewire changes. Verified `php artisan view:cache` and `npm run build`; targeted route test still has pre-existing failures unrelated to this UI.
+- **Linked:** `resources/views/livewire/admin-records/index.blade.php`, `resources/css/components/_admin-files.scss`, `CHANGELOG.md`
+
+- **Date:** 2026-12-21
+- **Time:** 11:47:00 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** code refactor (Scholar model decomposition)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Extracted `Scholar` model methods into `App\Services\Scholar\{InfoSheetService, DocumentQueryService, ScholarProfileService, ScholarZipAssembler}` and `App\Actions\Scholar\{BuildSingleScholarZipAction, BuildBatchScholarZipAction, DeleteScholarAction, DeleteScholarsAction}`; migrated callers in `Scholars\Index`, `scholar-drawer` Volt blade, `BuildScholarExportZip` job, and `DocumentController`; deleted 4 dead methods; left `Scholar` with config, 12 relationships, `getFullName`, `getSchoolAndCampus`. Added `tests/Feature/ScholarRefactorTest.php` (9 passing characterization tests; pre-existing suite failures/errors unchanged).
+- **Linked:** `app/Models/Scholar.php`, `app/Services/Scholar/`, `app/Actions/Scholar/`, `app/Livewire/Scholars/Index.php`, `resources/views/livewire/dashboard/scholar-drawer.blade.php`, `app/Jobs/BuildScholarExportZip.php`, `app/Http/Controllers/DocumentController.php`, `tests/Feature/ScholarRefactorTest.php`, `CHANGELOG.md`, `C:\Users\Waks\.opencode\plan\scholar-refactor-tracking.md`
+
+- **Date:** 2026-12-21
+- **Time:** 11:22:00 +08:00
+- **User:** Waks (`@WakenMac`)
+- **Actor:** OpenCode / Waks
+- **Repo:** `xxch4nnn/DOST-S-T-SECTION-PROJECT` @ `feat/be-56-document-scholar-observers`
+- **Action:** migrations (PostgreSQL index performance)
+- **Commit/PR:** N/A (local working tree)
+- **Summary:** Added three additive index migrations (PG FK indexes, composite/sort indexes, PG-only concurrent partial indexes) each with `down()`; fixed `documents` morph index, added missing `documents.latest_version_id` column + FK, and fixed `folders.user_id` FK typo / redundant `id` index. Phase 3 (search/metadata indexes) skipped.
+- **Linked:** `database/migrations/2026_12_21_111800_add_foreign_key_indexes.php`, `database/migrations/2026_12_21_111900_add_composite_performance_indexes.php`, `database/migrations/2026_12_21_112000_add_partial_performance_indexes.php`, `database/migrations/2026_12_21_104249_update_documents_table.php`, `database/migrations/2026_07_20_061543_create_documents_table.php`, `database/migrations/2026_08_03_051526_create_folders_table.php`, `CHANGELOG.md`
+
 ## 2026-12-18
 
 - **Date:** 2026-12-18

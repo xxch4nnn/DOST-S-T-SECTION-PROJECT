@@ -2,9 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\AdministrativeRecord;
 use App\Models\Document;
+use App\Models\FileGroup;
 use App\Models\FileType;
+use App\Models\Folder;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -50,7 +51,7 @@ class RoutePermissionGateTest extends TestCase
         ]);
         $encoder->assignRole('Encoder');
 
-        $record = AdministrativeRecord::create([
+        $record = Folder::create([
             'record_type' => 'Memorandum',
             'series_number' => 'Memo-GATE-1',
             'title' => 'Gate test',
@@ -107,21 +108,21 @@ class RoutePermissionGateTest extends TestCase
         $owner = User::factory()->create(['email_verified_at' => now()]);
         $owner->assignRole('Encoder');
 
-        $fileType = FileType::firstOrCreate(
-            ['name' => 'Gate Memo'],
-            ['metadata_template' => null, 'file_group_id' => null]
-        );
+        $fileGroup = FileGroup::firstOrCreate(['name' => 'Gate Admin', 'slug' => 'gate_admin']);
+        $fileType = FileType::firstOrCreate(['name' => 'Gate Memo', 'file_group_id' => $fileGroup->id]);
 
-        $record = AdministrativeRecord::create([
+        $record = Folder::create([
             'record_type' => 'Memorandum',
             'series_number' => 'Memo-DL-1',
             'title' => 'Download gate',
             'created_by' => $owner->id,
         ]);
 
+        $this->actingAs($owner);
+
         $document = Document::createWithInitialVersion([
-            'documentable_type' => AdministrativeRecord::class,
-            'documentable_id' => $record->id,
+            'documentable_type' => Folder::class,
+            'documentable_id' => $record->uuid,
             'status' => 'active',
         ], [
             'file_type_id' => $fileType->id,

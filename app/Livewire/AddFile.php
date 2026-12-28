@@ -5,7 +5,9 @@ namespace App\Livewire;
 use App\Models\ClearanceStatus;
 use App\Models\Course;
 use App\Models\Document;
+use App\Models\FileGroup;
 use App\Models\FileType;
+use App\Models\Folder;
 use App\Models\Region;
 use App\Models\Scholar;
 use App\Models\Scholarship;
@@ -65,6 +67,10 @@ class AddFile extends Component
     public string $birthdate = '';
 
     public string $sex = 'Male';
+
+    public string $contact_number = '';
+
+    public string $email_address = '';
 
     // Admin record fields
     public string $admin_title = '';
@@ -348,7 +354,7 @@ class AddFile extends Component
     {
         $this->fileType = null;
         $this->adminCategory = null;
-        $this->reset(['last_name', 'first_name', 'middle_name', 'generational_suffix', 'spas_no', 'barangay', 'municipality', 'province']);
+        $this->reset(['last_name', 'first_name', 'middle_name', 'generational_suffix', 'spas_no', 'barangay', 'municipality', 'province', 'contact_number', 'email_address']);
         $this->scannedCategories = [
             [
                 'id' => 'cat_1',
@@ -402,7 +408,11 @@ class AddFile extends Component
             'region_id' => 'nullable|exists:regions,id',
             'birthdate' => 'nullable|date',
             'sex' => 'nullable|string|max:10',
+            'contact_number' => 'required|string|max:11|unique:scholars,contact_number',
+            'email_address' => 'nullable|email|max:70|unique:scholars,email_address',
         ]);
+
+        $validated = $this->normalizeEmptyValues($validated);
 
         $scholar = Scholar::create($validated);
 
@@ -416,7 +426,7 @@ class AddFile extends Component
         if (! empty($manifest)) {
             foreach ($manifest as $mIdx => $item) {
                 $catName = trim($item['cat_name'] ?? '') ?: 'General Documents';
-                $fileType = FileType::firstOrCreate(['name' => $catName]);
+                $fileType = $this->resolveFileType($catName);
 
                 $uploadIdx = $item['index'] ?? $mIdx;
                 $uploaded = $uploads[$uploadIdx] ?? null;
@@ -462,7 +472,7 @@ class AddFile extends Component
             foreach ($this->scannedCategories as $cat) {
                 $categoryName = trim($cat['name'] ?? '') ?: 'General Documents';
                 if (! empty($cat['files'])) {
-                    $fileType = FileType::firstOrCreate(['name' => $categoryName]);
+                    $fileType = $this->resolveFileType($categoryName);
 
                     foreach ($cat['files'] as $fileMeta) {
                         $originalName = $fileMeta['name'] ?? 'Document';
@@ -542,7 +552,11 @@ class AddFile extends Component
             'region_id' => 'nullable|exists:regions,id',
             'birthdate' => 'nullable|date',
             'sex' => 'nullable|string|max:10',
+            'contact_number' => 'required|string|max:11|unique:scholars,contact_number',
+            'email_address' => 'nullable|email|max:70|unique:scholars,email_address',
         ]);
+
+        $validated = $this->normalizeEmptyValues($validated);
 
         $scholar = Scholar::create($validated);
 
@@ -557,7 +571,7 @@ class AddFile extends Component
             $categoryName = trim($cat['name'] ?? '') ?: 'General Documents';
 
             // Find or create FileType
-            $fileType = FileType::firstOrCreate(['name' => $categoryName]);
+            $fileType = $this->resolveFileType($categoryName);
 
             if (! empty($cat['files'])) {
                 foreach ($cat['files'] as $fileMeta) {
@@ -624,7 +638,7 @@ class AddFile extends Component
             'admin_description' => 'nullable|string',
         ]);
 
-        AdministrativeRecord::create([
+        Folder::create([
             'title' => $this->admin_title,
             'record_type' => $this->adminCategory ?? 'Memorandum',
             'series_number' => $this->admin_series_number,
@@ -639,9 +653,45 @@ class AddFile extends Component
         return redirect()->route('admin-records.index');
     }
 
+    private function normalizeEmptyValues(array $values): array
+    {
+        foreach ($values as $key => $value) {
+            if ($value === '' || (is_string($value) && trim($value) === '')) {
+                $values[$key] = null;
+            }
+        }
+
+        return $values;
+    }
+
+    private function resolveFileType(string $name): FileType
+    {
+        $fileType = FileType::where('name', $name)->first();
+
+        if ($fileType) {
+            return $fileType;
+        }
+
+        $group = FileGroup::where('slug', 'scholarly_documents')->first() ?? FileGroup::first();
+
+        if (! $group) {
+            $group = FileGroup::create([
+                'name' => 'Scholarly Documents',
+                'slug' => 'scholarly_documents',
+            ]);
+        }
+
+        return FileType::create([
+            'file_group_id' => $group->id,
+            'name' => $name,
+            'file_type_class' => null,
+        ]);
+    }
+
     public function render()
     {
         return view('livewire.add-file', [
+            'availableFileTypes' => FileType::orderBy('name')->get(),
             'scholarships' => Scholarship::orderBy('name')->get(),
             'scholarshipTypes' => ScholarshipType::orderBy('name')->get(),
             'schools' => School::orderBy('name')->get(),

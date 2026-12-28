@@ -15,7 +15,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('file_group_id')->nullable(false)->constrained('file_groups')->restrictOnDelete();
             $table->string('name', 100)->unique()->nullable(false);
-            $table->json('metadata_template')->nullable(false);
+            $table->string('file_type_class')->nullable();
         });
     }
 

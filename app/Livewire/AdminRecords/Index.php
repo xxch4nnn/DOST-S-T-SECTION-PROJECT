@@ -3,10 +3,7 @@
 namespace App\Livewire\AdminRecords;
 
 use App\Models\Folder;
-use App\Models\Document;
-use App\Models\DocumentVersion;
 use Livewire\Component;
-use Illuminate\Database\Eloquent;
 
 class Index extends Component
 {
@@ -67,7 +64,7 @@ class Index extends Component
         }
     }
 
-    public function toggleSelectCard(int $cardId): void
+    public function toggleSelectCard(string $cardId): void
     {
         if (in_array($cardId, $this->selectedCards, true)) {
             $this->selectedCards = array_values(array_diff($this->selectedCards, [$cardId]));
@@ -87,69 +84,31 @@ class Index extends Component
         $this->selectedCards = [];
     }
 
-    public function openRecord(int $recordId): void
+    public function openRecord(string $recordId): void
     {
         $this->dispatch('open-admin-file-drawer', recordId: $recordId);
     }
 
-    /**
-     * TODO: Make a conditional query builder that alters the joins and where clauses based on whether there is a category or a search involved\
-     * 
-     * Summary of adminQueryBuilder
-     * @param string $category
-     * @param string $search
-     * @return \Illuminate\Database\Query\Builder
-     */
-    private function adminQueryBuilder(
-        ?string $category = null, 
-        ?string $search = null
-    ): \Illuminate\Database\Query\Builder {
-
-        $query = Document::query()
-            ->leftJoin('document_versions', 'documents.uuid', '=', 'document_versions.document_uuid')
-            ->where('documentable_type', '=', Folder::class)
-            ->when($this->selectedCategory, function ($q) {
-                $q->where('document_versions.document_type', 'like', '%'.$this->selectedCategory.'%');
-            })
-            ->when($this->search, function ($q) {
-                $q->where(function ($sub) {
-                    $sub->where('title', 'like', '%'.$this->search.'%')
-                        ->orWhere('series_number', 'like', '%'.$this->search.'%')
-                        ->orWhere('recipient', 'like', '%'.$this->search.'%');
-                });
-            })
-            ->orderBy('documents.created_at', 'desc');
-
-        return $query;
-    }
-
     public function render()
     {
-        $query = Document::query()
-            ->leftJoin('document_versions', 'documents.uuid', '=', 'document_versions.document_uuid')
-            ->where('documentable_type', '=', Folder::class)
-            ->when($this->selectedCategory, function ($q) {
-                $q->where('document_versions.document_type', 'like', '%'.$this->selectedCategory.'%');
+        $records = Folder::query()
+            ->when($this->selectedCategory, function ($query) {
+                $query->where('record_type', 'like', '%'.$this->selectedCategory.'%');
             })
-            ->when($this->search, function ($q) {
-                $q->where(function ($sub) {
+            ->when($this->search, function ($query) {
+                $query->where(function ($sub) {
                     $sub->where('title', 'like', '%'.$this->search.'%')
                         ->orWhere('series_number', 'like', '%'.$this->search.'%')
-                        ->orWhere('recipient', 'like', '%'.$this->search.'%');
+                        ->orWhere('recipient', 'like', '%'.$this->search.'%')
+                        ->orWhere('name', 'like', '%'.$this->search.'%');
                 });
             })
-            ->orderBy('documents.created_at', 'desc');
+            ->orderBy('created_at', 'desc')
+            ->get();
 
-        $records = $query->get();
-
-        // Group records by year
         $groupedRecords = $records->groupBy(function ($record) {
-            return (string) ($record->year ?? '2023');
+            return (string) ($record->year ?? 'No Year');
         });
-
-        if ($groupedRecords->isEmpty()) {
-            $groupedRecords = collect(['2023' => collect([])]);
-        }
 
         return view('livewire.admin-records.index', [
             'groupedRecords' => $groupedRecords,

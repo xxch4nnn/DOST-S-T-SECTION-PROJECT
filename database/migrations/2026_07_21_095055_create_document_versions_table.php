@@ -10,7 +10,6 @@ return new class extends Migration
     {
         Schema::create('document_versions', function (Blueprint $table) {
             $table->id();
-            $table->foreignUuid('document_uuid')->constrained('documents', 'uuid')->cascadeOnDelete();
             $table->foreignId('file_type_id')->nullable()->constrained('file_types')->nullOnDelete();
             $table->string('original_filename', 255)->nullable();
             $table->string('stored_filename', 255)->nullable();
@@ -18,9 +17,14 @@ return new class extends Migration
             $table->string('mime_type', 100)->nullable();
             $table->unsignedBigInteger('file_size_bytes')->nullable();
             $table->integer('version_number')->default(1);
-            $table->foreignId('uploaded_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
+
+            $table->foreignId('uploaded_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignUuid('document_uuid')->constrained('documents', 'uuid')->cascadeOnDelete();
+            $table->index('file_type_id', 'document_versions_file_type_idx');
             $table->unique(['document_uuid', 'version_number'], 'version_number_unique');
+
+            $table->index(['document_uuid', 'id'], 'idx_document_versions_lookup');
         });
     }
 

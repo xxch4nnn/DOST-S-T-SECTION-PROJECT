@@ -217,7 +217,7 @@ class Show extends Component
             'user_id' => auth()->id(),
             'action' => $action,
             'record_type' => get_class($record),
-            'record_id' => $record->id,
+            'record_id' => $record->getKey(),
             'before_payload' => $before,
             'after_payload' => $record->toArray(),
             'ip_address' => request()->ip() ?? '127.0.0.1',

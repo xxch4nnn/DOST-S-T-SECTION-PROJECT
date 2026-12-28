@@ -178,18 +178,30 @@
                         </select>
                     </div>
 
-                    {{-- Row 2: 2 equal columns --}}
-                    <div class="col-md-6 form-field-group">
+                    {{-- Row 2: 4 equal columns --}}
+                    <div class="col-md-3 form-field-group">
                         <label for="birthdate">Birthdate</label>
                         <input wire:model="birthdate" type="date" id="birthdate" class="form-control-custom">
                     </div>
 
-                    <div class="col-md-6 form-field-group">
+                    <div class="col-md-3 form-field-group">
                         <label for="sex">Sex</label>
                         <select wire:model="sex" id="sex" class="form-select-custom">
                             <option value="Male">Male</option>
                             <option value="Female">Female</option>
                         </select>
+                    </div>
+
+                    <div class="col-md-3 form-field-group">
+                        <label for="contact_number">Contact Number <span class="text-danger">*</span></label>
+                        <input wire:model="contact_number" type="text" id="contact_number" class="form-control-custom" placeholder="e.g. 09123456789" required>
+                        @error('contact_number') <span class="text-danger small">{{ $message }}</span> @enderror
+                    </div>
+
+                    <div class="col-md-3 form-field-group">
+                        <label for="email_address">Email Address</label>
+                        <input wire:model="email_address" type="email" id="email_address" class="form-control-custom" placeholder="e.g. scholar@gmail.com">
+                        @error('email_address') <span class="text-danger small">{{ $message }}</span> @enderror
                     </div>
                 </div>
             </div>

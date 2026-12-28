@@ -2,8 +2,8 @@
 
 namespace App\Policies;
 
-use App\Models\AdministrativeRecord;
 use App\Models\Document;
+use App\Models\Folder;
 use App\Models\Scholar;
 use App\Models\User;
 
@@ -22,7 +22,7 @@ class DocumentPolicy
             return $user->can('viewScholars') || $user->can('uploadDocuments');
         }
 
-        if ($related instanceof AdministrativeRecord) {
+        if ($related instanceof Folder) {
             return $user->can('viewAdminRecords') || $user->can('uploadDocuments');
         }
 

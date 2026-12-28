@@ -19,7 +19,7 @@ return new class extends Migration
 
             // Polymorphic columns: what table and what row was affected
             $table->string('record_type', 150)->nullable(false); // e.g., 'App\Models\Scholar'
-            $table->string('record_id', 45)->nullable(false); // e.g., Scholar ID #45
+            $table->string('record_id', 45)->nullable(true); // e.g., Scholar ID #45
 
             // For documents and documents versions, the JSON snapshot of what exactly changed
             $table->json('before_payload')->nullable();

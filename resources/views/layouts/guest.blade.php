@@ -7,6 +7,7 @@
     <title>{{ config('app.name', 'Laravel') }}</title>
 
     @vite(['resources/css/app.scss', 'resources/js/app.js'])
+    @livewireStyles
 </head>
 <body class="bg-gray-100 overflow-x-hidden">
 
@@ -22,6 +23,7 @@
         <x-folder-background />
     </div>
 
+    @livewireScriptConfig
 </body>
 </html>
 

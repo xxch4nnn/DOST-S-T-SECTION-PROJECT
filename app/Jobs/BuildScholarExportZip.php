@@ -2,8 +2,8 @@
 
 namespace App\Jobs;
 
-use App\Models\Scholar;
-use App\Events\ScholarExportProgressUpdated;
+use App\Actions\Scholar\BuildBatchScholarZipAction;
+use App\Services\Scholar\ScholarExportStatus;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
@@ -36,29 +36,33 @@ class BuildScholarExportZip implements ShouldQueue
         public array $scholarIds,
         public array $fileTypes,
         public bool $selectAll = false
-    ){}
+    ){
+        // Normalize once so the action, the temp path, and the status cache
+        // always agree on the same export ID.
+        $this->exportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId) ?: Str::uuid()->toString();
+    }
 
     /**
      * Execute the job.
      */
-    public function handle(): void
+    public function handle(BuildBatchScholarZipAction $batchZip): void
     {
         @ini_set("memory_limit", "512M");
         @set_time_limit(0);
 
-        $exportId = preg_replace('/[^A-Za-z0-9_-]/', '', $this->exportId) ?: Str::uuid()->toString();
+        $exportId = $this->exportId;
 
         $this->broadcast(3, "Starting export...", "processing");
 
         try {
             if ($this->selectAll){
-                Scholar::downloadAllScholarsDocuments(
+                $batchZip->downloadAllScholarsDocuments(
                     $exportId, 
                     $this->scholarIds,
                     $this->userId
                 );
             } else {
-                Scholar::downloadSelectedScholarsDocuments(
+                $batchZip->downloadSelectedScholarsDocuments(
                     $this->userId,
                     $exportId,
                     $this->scholarIds,
@@ -70,7 +74,7 @@ class BuildScholarExportZip implements ShouldQueue
             throw $e;
         }
 
-        $relativePath = "temp/Scholar_Information_{$this->exportId}.zip";
+        $relativePath = "temp/Scholar_Information_{$exportId}.zip";
 
         if (!Storage::disk("local")->exists($relativePath)){
             $this->broadcast(0, "Archive was not created.", "failed", errorMessage: "The ZIP Archive could not be located after building.");
@@ -96,12 +100,17 @@ class BuildScholarExportZip implements ShouldQueue
          */
     }
 
-    public function failed(?Throwable $e){
-        $exportId = preg_replace('/[^A-Za-z0-9_-]/', '', $this->exportId) ?: Str::uuid()->toString();
-
-        $relativePath = "temp/Scholar_Information_{$exportId}.zip";
-        if (Storage::disk("local")->exists($relativePath)){
-            Storage::disk("local")->delete($relativePath);
+    public function failed(?Throwable $e): void
+    {
+        // Cleanup must never hide the failure from polling clients.
+        try {
+            $relativePath = "temp/Scholar_Information_{$this->exportId}.zip";
+            $disk = Storage::disk('local');
+            if ($disk->exists($relativePath)) {
+                $disk->delete($relativePath);
+            }
+        } catch (Throwable $storageError) {
+            report($storageError);
         }
 
         $this->broadcast(0, "Export failed.", "failed", errorMessage: $e?->getMessage() ?? "Unknown server error.");
@@ -114,19 +123,17 @@ class BuildScholarExportZip implements ShouldQueue
         ?string $downloadUrl = null,
         ?string $errorMessage = null 
     ){
-        try {
-            ScholarExportProgressUpdated::dispatch(
-                (int) $this->userId,
-                preg_replace('/[^A-Za-z0-9_-]/', '', $this->exportId) ?: Str::uuid()->toString(),
-                $percent, 
-                $label, 
-                $type, 
-                $downloadUrl,
-                $errorMessage 
-            );
-
-        } catch (Throwable $e) {
-            report($e);
-        }
+        // Persist the status BEFORE broadcasting: when Reverb is down the
+        // broadcast is swallowed but polling clients still get progress and
+        // the signed download URL.
+        app(ScholarExportStatus::class)->notify(
+            (int) $this->userId,
+            $this->exportId,
+            $percent,
+            $label,
+            $type,
+            $downloadUrl,
+            $errorMessage
+        );
     }
 }

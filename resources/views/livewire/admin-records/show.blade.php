@@ -18,7 +18,7 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start mb-3">
                         <h3 class="h5 mb-0">Record Information</h3>
-                        <a href="{{ route('admin-records.edit', $record->id) }}" class="btn btn-outline-primary btn-sm">Edit Info</a>
+                        <a href="{{ route('admin-records.edit', $record->uuid) }}" class="btn btn-outline-primary btn-sm">Edit Info</a>
                     </div>
                     <dl class="mb-0">
                         <div class="mb-3">
@@ -137,13 +137,13 @@
                                     </td>
                                     <td class="text-end">
                                         @if(!$doc->trashed())
-                                            <a href="{{ route('documents.download', $doc->id) }}" class="btn btn-link btn-sm" target="_blank">Download</a>
+                                            <a href="{{ route('documents.download', $doc->uuid) }}" class="btn btn-link btn-sm" target="_blank">Download</a>
                                             @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
-                                                <button wire:click="strikeOff({{ $doc->id }})" wire:confirm="Are you sure you want to strike off this document? This soft-delete can be undone." class="btn btn-link btn-sm text-danger">Strike Off</button>
+                                                <button wire:click="strikeOff('{{ $doc->uuid }}')" wire:confirm="Are you sure you want to strike off this document? This soft-delete can be undone." class="btn btn-link btn-sm text-danger">Strike Off</button>
                                             @endif
                                         @else
                                             @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
-                                                <button wire:click="undoStrikeOff({{ $doc->id }})" class="btn btn-link btn-sm text-success">Undo Strike Off</button>
+                                                <button wire:click="undoStrikeOff('{{ $doc->uuid }}')" class="btn btn-link btn-sm text-success">Undo Strike Off</button>
                                             @endif
                                         @endif
                                     </td>

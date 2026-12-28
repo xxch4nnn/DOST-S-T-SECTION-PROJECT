@@ -483,7 +483,7 @@ export class FileSearch {
         this.closeDropdown();
 
         if (item.dataset.resultType === FileSearchSource.ADMIN) {
-            this.openAdminFileDrawer(Number(item.dataset.recordId ?? 0));
+            this.openAdminFileDrawer(String(item.dataset.recordId ?? '').trim());
             return;
         }
 
@@ -513,16 +513,18 @@ export class FileSearch {
     /**
      * Opens the administrative file drawer (`#[On('open-admin-file-drawer')]`).
      *
-     * @param {number} recordId
+     * @param {string|number} recordId
      * @returns {void}
      */
     openAdminFileDrawer(recordId) {
-        if (!Number.isFinite(recordId) || recordId <= 0) {
+        const id = String(recordId ?? '').trim();
+
+        if (id === '') {
             return;
         }
 
         if (typeof window.Livewire?.dispatch === 'function') {
-            window.Livewire.dispatch('open-admin-file-drawer', { recordId });
+            window.Livewire.dispatch('open-admin-file-drawer', { recordId: id });
         } else {
             console.error('[FileSearch] Livewire.dispatch is not available.');
         }

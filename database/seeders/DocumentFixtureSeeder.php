@@ -55,7 +55,6 @@ class DocumentFixtureSeeder extends Seeder
                     'documentable_type' => Scholar::class,
                     'documentable_id' => $scholar->id,
                     'status' => 'active',
-                    'metadata' => null,
                 ],
                 [
                     'file_type_id' => $fileType->id,

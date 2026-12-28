@@ -1,7 +1,11 @@
 <?php
 
+use App\Actions\Scholar\BuildSingleScholarZipAction;
+use App\Actions\Scholar\DeleteScholarAction;
 use App\Models\Scholar;
-use App\Events\ScholarExportProgressUpdated;
+use App\Services\Scholar\DocumentQueryService;
+use App\Services\Scholar\InfoSheetService;
+use App\Services\Scholar\ScholarExportStatus;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\On;
 use Livewire\Volt\Component;
@@ -165,40 +169,26 @@ new class extends Component {
         // dd($dbScholar);
 
         $files = DB::select("
-            WITH RankedVersions AS (
-                SELECT 
-                    document_uuid,
-                    file_type_id,
-                    original_filename as file_name,
-                    file_path,
-                    file_size_bytes as file_size,
-                    uploaded_by,
-                    created_at as uploaded_at,
-                    version_number as document_version,
-                    ROW_NUMBER() OVER(PARTITION BY document_uuid ORDER BY version_number DESC) as rn
-                FROM document_versions
-            )
             SELECT 
                 d.uuid,
                 d.documentable_id AS scholar_id,
                 ft.name as file_type_name,
-                rv.file_name,
-                rv.file_path,
-                rv.uploaded_at,
+                dv.original_filename as file_name,
+                dv.file_path,
+                dv.created_at as uploaded_at,
                 u.name,
-                rv.file_size,
-                d.metadata,
-                rv.document_version
+                dv.file_size_bytes as file_size,
+                d.latest_version_id as document_version
             FROM documents AS d
-            INNER JOIN RankedVersions AS rv ON d.uuid = rv.document_uuid AND rv.rn = 1
+            INNER JOIN document_versions AS dv ON d.latest_version_id = dv.id 
             INNER JOIN file_types AS ft 
-                ON rv.file_type_id = ft.id
+                ON dv.file_type_id = ft.id
             INNER JOIN users AS u 
-                ON u.id = rv.uploaded_by
+                ON u.id = dv.uploaded_by
             WHERE d.documentable_type = :documentableType
                 AND d.documentable_id = :scholarId
                 AND d.deleted_at IS NULL
-            ORDER BY ft.name ASC, rv.file_name ASC;
+            ORDER BY ft.name ASC, dv.original_filename ASC;
         ", [
             "documentableType" => "App\\Models\\Scholar",
             "scholarId" => $this->scholarId
@@ -263,7 +253,7 @@ new class extends Component {
     #[Renderless]
     public function getNumberOfFilesLinkedToScholar()
     {
-        $num_files_linked = Scholar::getNumberOfFilesLinkedToScholar($this->scholarId);
+        $num_files_linked = app(DocumentQueryService::class)->getNumberOfFilesLinkedToScholar($this->scholarId);
 
         if ($num_files_linked == -1) {
             session()->flash('error', 'An error occured. (Invalid Scholar ID was passed)');
@@ -276,14 +266,19 @@ new class extends Component {
     #[Renderless]
     public function doesScholarHaveInfoSheet()
     {
-        return Scholar::find($this->scholarId)
-            ->hasInfoSheet();
+        $scholar = Scholar::find($this->scholarId);
+
+        if (! $scholar) {
+            return false;
+        }
+
+        return app(InfoSheetService::class)->hasInfoSheet($scholar);
     }
 
     public function deleteScholar()
     {
         try {
-            Scholar::deleteScholar($this->scholarId);
+            app(DeleteScholarAction::class)->deleteScholar($this->scholarId);
             session()->flash('swal_success', 'The scholar and their associated files were deleted successfully!');
             $this->closeDrawer();
             $this->redirect(route('scholars.index'), navigate: true);
@@ -303,10 +298,20 @@ new class extends Component {
 
         $userId = (int) Auth::id();
         $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId) ?: (string) Str::uuid();
+        $exportStatus = app(ScholarExportStatus::class);
+
+        // Cache progress/status first so clients still see updates when Reverb is down.
+        $exportStatus->notify(
+            $userId,
+            $safeExportId,
+            3,
+            'Compiling documents to download...',
+            ScholarExportStatus::STATUS_PROCESSING
+        );
 
         try {
             if ($selectAll === true) {
-                $zipPath = $scholar->downloadAllScholarDocuments($safeExportId, $userId);
+                $zipPath = app(BuildSingleScholarZipAction::class)->downloadAllScholarDocuments($scholar, $safeExportId, $userId);
             } else {
                 $data = $this->cachedScholarData ?? $this->loadScholar();
                 $fileGroups = $data['file_groups'] ?? [];
@@ -340,7 +345,8 @@ new class extends Component {
                     }
                 }
 
-                $zipPath = $scholar->downloadSelectedScholarDocuments(
+                $zipPath = app(BuildSingleScholarZipAction::class)->downloadSelectedScholarDocuments(
+                    $scholar,
                     $safeExportId,
                     $userId,
                     $fileTypes,
@@ -361,12 +367,14 @@ new class extends Component {
                 );
 
                 // The model reports progress only; whoever holds the signed URL owns "ready".
-                ScholarExportProgressUpdated::dispatch(
+                // notify() persists the URL before broadcasting so a dead Reverb
+                // server cannot turn a successful ZIP into an error response.
+                $exportStatus->notify(
                     $userId,
                     $safeExportId,
                     100,
                     'Download ready!',
-                    'ready',
+                    ScholarExportStatus::STATUS_READY,
                     $signedUrl
                 );
 
@@ -379,8 +387,26 @@ new class extends Component {
              * http://localhost:8000/scholars/exports/c0ed0de2-b3f3-4854-a149-a4ee730b5010/download?expires=1796914753&user=2&signature=5b0da91b448fb935d9ef5c0a77eff5b185a532ef6f4b24ee6f5f154155862e44
              */
 
+            $exportStatus->notify(
+                $userId,
+                $safeExportId,
+                0,
+                'Export failed.',
+                ScholarExportStatus::STATUS_FAILED,
+                errorMessage: 'Failed to locate the generated ZIP archive.'
+            );
+
             return ['error' => 'Failed to locate the generated ZIP archive.'];
         } catch (\Throwable $e) {
+            $exportStatus->notify(
+                $userId,
+                $safeExportId,
+                0,
+                'Export failed.',
+                ScholarExportStatus::STATUS_FAILED,
+                errorMessage: $e->getMessage()
+            );
+
             $this->dispatch('swal:error', message: $e->getMessage());
             return [
                 'error' => $e->getMessage(),
@@ -388,6 +414,18 @@ new class extends Component {
         }
 
         return null;
+    }
+
+    /**
+     * Cache-backed status of a single-scholar export, used by the drawer's
+     * polling fallback when Reverb is unavailable.
+     *
+     * @return array<string, mixed>
+     */
+    #[Renderless]
+    public function getExportStatus(string $exportId): array
+    {
+        return app(ScholarExportStatus::class)->present((int) Auth::id(), $exportId);
     }
 
     /**
@@ -406,7 +444,7 @@ new class extends Component {
         if (($includeInformation || $selectAll) && $this->scholarId) {
             $scholar = Scholar::find($this->scholarId);
 
-            if ($scholar && !$scholar->hasInfoSheet()) {
+            if ($scholar && ! app(InfoSheetService::class)->hasInfoSheet($scholar)) {
                 $urls[] = route('scholars.info-sheet.view', ['scholar' => $scholar->id]);
             } elseif (!empty($fileGroups['Information Sheet'][0]['uuid'])) {
                 $infoDoc = $fileGroups['Information Sheet'][0];
@@ -472,7 +510,9 @@ new class extends Component {
          * ] 
          */
 
-        if (($selectAll || $includeInformation) && $this->scholarId && Scholar::find($this->scholarId)->hasInfoSheet()) {
+        $auditScholar = $this->scholarId ? Scholar::find($this->scholarId) : null;
+
+        if (($selectAll || $includeInformation) && $auditScholar && app(InfoSheetService::class)->hasInfoSheet($auditScholar)) {
             $info_sheet = $fileGroups['Information Sheet'][0] ?? [];
 
 
@@ -930,6 +970,12 @@ new class extends Component {
         DOWNLOAD: 'DOWNLOAD',
     });
 
+    // Reverb-down fallback for the drawer's ZIP download (mirrors batch-export.js).
+    const DRAWER_REALTIME_SILENCE_TIMEOUT_MS = 5000;
+    const DRAWER_STATUS_POLL_INTERVAL_MS = 2500;
+    const DRAWER_MAX_MISSING_STATUS_POLLS = 3;
+    const DRAWER_EXPORT_TIMEOUT_MS = 16 * 60 * 1000;
+
     function loadCompiledImage(src) {
         return new Promise((resolve, reject) => {
             const img = new Image();
@@ -1333,54 +1379,249 @@ new class extends Component {
 
         if (normalizedAction === DOWNLOAD_ACTION_ENUM.DOWNLOAD) {
             setCompiledActionButtonsBusy(true, normalizedAction);
+
             const exportId = crypto.randomUUID();
             const userId = @json(auth()->id());
             const channelName = `scholar-exports.${userId}.${exportId}`;
+            const echo = window.Echo;
+
+            let settled = false;
+            let pollTimer = null;
+            let silenceTimer = null;
+            let overallTimer = null;
+            let pollInFlight = false;
+            let missingPolls = 0;
+            let processingStartedAt = null;
+
             showPrintProgress(0, 'Compiling documents to download...');
 
-            await new Promise((resolve, reject) => {
-                window.Echo.private(channelName)
-                    .listen('.export.progress', (state) => {
-                        updatePrintProgress(state.percent, state.label);
-
-                        if (state.status === 'ready'){
-                            window.Echo.leave(channelName);
-                            setTimeout(() => hidePrintProgress(), 1200);
-                        }
-                    })
-                    .subscribed(resolve);
-            })
-
-            try {
-                const result = await $wire.downloadScholar(exportId, fileIndices, includeInformation, allSelected);
-
-                if (result?.error) {
-                    throw new Error(result.error);
+            const clearExportTimers = () => {
+                if (pollTimer) {
+                    clearTimeout(pollTimer);
+                    pollTimer = null;
                 }
-
-                if (!result?.download_url) {
-                    throw new Error('Failed to generate a signed download URL.');
+                if (silenceTimer) {
+                    clearTimeout(silenceTimer);
+                    silenceTimer = null;
                 }
+                if (overallTimer) {
+                    clearTimeout(overallTimer);
+                    overallTimer = null;
+                }
+            };
 
+            const leaveExportChannel = () => {
+                if (!echo) return;
+                try {
+                    echo.leave(channelName);
+                } catch (error) {
+                    console.warn('[ScholarDrawer] Failed to leave Echo channel:', error);
+                }
+            };
+
+            const triggerDownload = (downloadUrl) => {
                 // Trigger native browser download from the signed streaming route
                 const downloadLink = document.createElement('a');
-                downloadLink.href = result.download_url;
+                downloadLink.href = downloadUrl;
                 downloadLink.style.display = 'none';
                 document.body.appendChild(downloadLink);
                 downloadLink.click();
                 downloadLink.remove();
+            };
 
-                $wire.writeAudit('downloaded', fileIndices, includeInformation, allSelected);
-            } catch (error) {
+            const settleExport = (outcome) => {
+                if (settled) return;
+
+                settled = true;
+                clearExportTimers();
+                leaveExportChannel();
+
+                if (outcome.type === 'ready') {
+                    updatePrintProgress(100, outcome.label || 'Download ready!');
+                    triggerDownload(outcome.downloadUrl);
+                    $wire.writeAudit('downloaded', fileIndices, includeInformation, allSelected);
+                    setTimeout(() => hidePrintProgress(), 1200);
+                    return;
+                }
+
                 failPrintProgress('Error encountered.');
-                console.error('[prepareUrl] ZIP download failed:', error);
                 Swal.fire({
                     title: 'Download Failed',
-                    text: error.message || 'An error occurred while creating the ZIP archive.',
+                    text: outcome.message || 'An error occurred while creating the ZIP archive.',
                     icon: 'error',
                     confirmButtonText: 'Close',
                 });
-                window.Echo.leave(channelName);
+            };
+
+            const pollOnce = async () => {
+                if (settled || pollInFlight) return;
+                pollInFlight = true;
+
+                try {
+                    const status = await $wire.getExportStatus(exportId);
+                    if (settled) return;
+
+                    const state = status && typeof status === 'object' ? status : { status: 'missing' };
+
+                    if (state.status === 'ready') {
+                        if (!state.download_url) {
+                            settleExport({ type: 'failed', message: 'Export finished but no download URL was returned.' });
+                            return;
+                        }
+                        settleExport({ type: 'ready', downloadUrl: state.download_url, label: state.label });
+                        return;
+                    }
+
+                    if (state.status === 'failed') {
+                        settleExport({
+                            type: 'failed',
+                            message: state.error || state.label || 'Export Failed.',
+                        });
+                        return;
+                    }
+
+                    if (state.status === 'missing') {
+                        missingPolls += 1;
+                        if (missingPolls >= DRAWER_MAX_MISSING_STATUS_POLLS) {
+                            settleExport({
+                                type: 'failed',
+                                message: 'Export status could not be found — the export may have failed to start.',
+                            });
+                        }
+                        return;
+                    }
+
+                    missingPolls = 0;
+
+                    if (typeof state.percent === 'number') {
+                        const shownPercent = state.status === 'queued' ? Math.max(state.percent, 2) : state.percent;
+                        updatePrintProgress(shownPercent, state.label || 'Compiling documents to download...');
+                    }
+
+                    if (state.status === 'processing') {
+                        const now = Date.now();
+                        if (processingStartedAt === null) {
+                            processingStartedAt = now;
+                        }
+                        if (now - processingStartedAt >= DRAWER_EXPORT_TIMEOUT_MS) {
+                            settleExport({
+                                type: 'failed',
+                                message: 'The export timed out while processing. Please try again.',
+                            });
+                        }
+                    }
+                } catch (error) {
+                    // One failed poll is not fatal; the next tick will retry.
+                    console.warn('[ScholarDrawer] Export status poll failed:', error);
+                } finally {
+                    pollInFlight = false;
+                    if (!settled) {
+                        pollTimer = setTimeout(pollOnce, DRAWER_STATUS_POLL_INTERVAL_MS);
+                    }
+                }
+            };
+
+            const beginPolling = () => {
+                if (settled || pollTimer) return;
+
+                if (silenceTimer) {
+                    clearTimeout(silenceTimer);
+                    silenceTimer = null;
+                }
+
+                pollTimer = setTimeout(pollOnce, 0);
+            };
+
+            const resetSilenceCountdown = () => {
+                if (settled || pollTimer) return;
+
+                if (silenceTimer) {
+                    clearTimeout(silenceTimer);
+                }
+
+                silenceTimer = setTimeout(() => {
+                    silenceTimer = null;
+                    beginPolling();
+                }, DRAWER_REALTIME_SILENCE_TIMEOUT_MS);
+            };
+
+            const subscribeToRealtime = () => {
+                if (!echo) return false;
+
+                try {
+                    const channel = echo.private(channelName);
+                    channel.listen('.export.progress', (state) => {
+                        if (settled || !state) return;
+
+                        resetSilenceCountdown();
+                        updatePrintProgress(state.percent, state.label);
+
+                        if (state.status === 'ready') {
+                            if (state.download_url) {
+                                settleExport({ type: 'ready', downloadUrl: state.download_url, label: state.label });
+                            } else {
+                                settleExport({ type: 'failed', message: 'Export finished but no download URL was returned.' });
+                            }
+                        } else if (state.status === 'failed') {
+                            settleExport({
+                                type: 'failed',
+                                message: state.error || state.label || 'Export Failed.',
+                            });
+                        }
+                    });
+
+                    if (typeof channel.error === 'function') {
+                        channel.error((error) => {
+                            console.warn('[ScholarDrawer] Realtime channel unavailable; switching to status polling.', error);
+                            beginPolling();
+                        });
+                    }
+
+                    return true;
+                } catch (error) {
+                    console.warn('[ScholarDrawer] Could not subscribe to realtime channel; switching to status polling.', error);
+                    return false;
+                }
+            };
+
+            try {
+                if (subscribeToRealtime()) {
+                    resetSilenceCountdown();
+                } else {
+                    beginPolling();
+                }
+
+                // Last-resort ceiling even if every request stalls.
+                overallTimer = setTimeout(() => {
+                    settleExport({
+                        type: 'failed',
+                        message: 'The export timed out while waiting for the server. Please try again.',
+                    });
+                }, DRAWER_EXPORT_TIMEOUT_MS);
+
+                const result = await $wire.downloadScholar(exportId, fileIndices, includeInformation, allSelected);
+
+                // Echo or the status poll may have already delivered/failed it.
+                if (settled) return;
+
+                if (result?.error) {
+                    settleExport({ type: 'failed', message: result.error });
+                    return;
+                }
+
+                if (!result?.download_url) {
+                    settleExport({ type: 'failed', message: 'Failed to generate a signed download URL.' });
+                    return;
+                }
+
+                settleExport({ type: 'ready', downloadUrl: result.download_url, label: 'Download ready!' });
+            } catch (error) {
+                if (settled) return;
+                console.error('[prepareUrl] ZIP download failed:', error);
+                settleExport({
+                    type: 'failed',
+                    message: error?.message || 'An error occurred while creating the ZIP archive.',
+                });
             } finally {
                 setCompiledActionButtonsBusy(false);
             }

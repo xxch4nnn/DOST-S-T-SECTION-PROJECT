@@ -3,14 +3,16 @@
 namespace App\Models;
 
 use App\Observers\DocumentObserver;
+use App\Services\Documents\FileTypeMetadataService;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -32,12 +34,8 @@ class Document extends Model
         'documentable_type',
         'documentable_id',
         'date_issued',
+        'date_received',
         'status',
-        'metadata',
-    ];
-
-    protected $casts = [
-        'metadata' => 'array',
     ];
 
     protected static function booted(): void
@@ -63,12 +61,12 @@ class Document extends Model
                 'documentable_type' => $shell['documentable_type'],
                 'documentable_id' => $shell['documentable_id'],
                 'date_issued' => $shell['date_issued'] ?? now()->toDateString(),
+                'date_received' => $shell['date_received'] ?? null,
                 'status' => $shell['status'] ?? 'active',
-                'metadata' => $shell['metadata'] ?? null,
             ]);
 
             $stored = $version['stored_filename'];
-            $document->versions()->create([
+            $documentVersion = $document->versions()->create([
                 'file_type_id' => $version['file_type_id'],
                 'file_path' => $version['file_path'] ?? ('documents/'.$stored),
                 'original_filename' => $version['original_filename'],
@@ -77,8 +75,20 @@ class Document extends Model
                 'file_size_bytes' => $version['file_size_bytes']
                     ?? (max(1, (int) ($version['file_size_kb'] ?? 1)) * 1024),
                 'version_number' => $version['version_number'] ?? 1,
-                'uploaded_by' => $version['uploaded_by'] ?? auth()->id(),
+                'uploaded_by' => $version['uploaded_by'] ?? Auth::id(),
             ]);
+
+            $metadata = array_key_exists('metadata', $version) ? $version['metadata'] : null;
+
+            if (is_array($metadata) && $documentVersion->file_type_id !== null) {
+                app(FileTypeMetadataService::class)->saveForFileTypeId(
+                    $documentVersion,
+                    (int) $documentVersion->file_type_id,
+                    $metadata
+                );
+            }
+
+            $document->forceFill(['latest_version_id' => $documentVersion->id])->save();
 
             return $document->load('currentVersion.fileType', 'currentVersion.uploader');
         });

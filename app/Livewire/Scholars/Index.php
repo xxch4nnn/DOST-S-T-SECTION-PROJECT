@@ -2,10 +2,14 @@
 
 namespace App\Livewire\Scholars;
 
+use App\Actions\Scholar\DeleteScholarsAction;
 use App\Jobs\BuildScholarExportZip;
 use Illuminate\Support\Facades\Cache;
 use App\Models\AuditLog;
 use App\Models\Scholar;
+use App\Services\Scholar\DocumentQueryService;
+use App\Services\Scholar\InfoSheetService;
+use App\Services\Scholar\ScholarExportStatus;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Livewire\Component;
@@ -41,7 +45,7 @@ class Index extends Component
 
         if ($selectAll === false){
             // Prepare unique available file types for the selected scholars via getAvailableFileTypes()
-            $availableRows = Scholar::getAvailableFileTypes($scholarIds);
+            $availableRows = app(DocumentQueryService::class)->getAvailableFileTypes($scholarIds);
             $availableFileTypes = array_values(array_unique(array_filter(array_map(
                 fn ($row): string => trim((string) ($row->{'File Type Name'} ?? '')),
                 $availableRows
@@ -64,12 +68,17 @@ class Index extends Component
         }
         
         $userId = (int) Auth::id();
-        $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
-        
-        if (! Cache::add("scholar-export:{$userId}:{$safeExportId}", true, now()->addHours(1))){
+        $exportStatus = app(ScholarExportStatus::class);
+        $safeExportId = $exportStatus->sanitizeExportId($exportId);
+
+        if ($safeExportId === '') {
+            return ['queued' => false, 'error' => 'Invalid export ID.'];
+        }
+
+        if (! $exportStatus->reserve($userId, $safeExportId)) {
             return ['queued' => false, 'error' => "This export has already been queued"];
         }
-        
+
         try {
             BuildScholarExportZip::dispatch(
                 $safeExportId,
@@ -79,7 +88,9 @@ class Index extends Component
                 (bool) $selectAll
             );
         } catch (\Throwable $e) {
-            return ['error' => $e->getMessage()];
+            $exportStatus->markFailed($userId, $safeExportId, $e->getMessage(), 'Export could not be queued.');
+
+            return ['queued' => false, 'error' => $e->getMessage()];
         }
 
         return [
@@ -87,6 +98,19 @@ class Index extends Component
             'exportId' => $safeExportId,
             'channel' => "scholar-exports.{$userId}.{$safeExportId}"
         ];
+    }
+
+    /**
+     * Returns the cache-backed status of a batch ZIP export for the
+     * authenticated user, used by the client's polling fallback when Reverb is
+     * unavailable. Statuses: queued | processing | ready | failed | missing.
+     *
+     * @return array<string, mixed>
+     */
+    #[Renderless]
+    public function getExportStatus(string $exportId): array
+    {
+        return app(ScholarExportStatus::class)->present((int) Auth::id(), $exportId);
     }
 
     public function moveScholars(array $scholarIds): void {
@@ -102,7 +126,7 @@ class Index extends Component
             return [];
         }
 
-        $rows = Scholar::getAvailableFileTypes($scholarIds);
+        $rows = app(DocumentQueryService::class)->getAvailableFileTypes($scholarIds);
 
         return array_values(array_filter(
             array_map(
@@ -151,14 +175,14 @@ class Index extends Component
             return [];
         }
 
-        $infoSheetTypeId = Scholar::infoSheetFileTypeId();
+        $infoSheetTypeId = app(InfoSheetService::class)->infoSheetFileTypeId();
         $scholarsById = Scholar::whereIn('id', $scholarIds)
             ->withExists(['documents as has_uploaded_info_sheet' => function ($query) use ($infoSheetTypeId) {
                 $query->whereHas('currentVersion', fn ($q) => $q->where('file_type_id', $infoSheetTypeId));
             }])
             ->get()
             ->keyBy('id');
-        $groupedByScholar = Scholar::getGroupedDocumentsForScholars(
+        $groupedByScholar = app(DocumentQueryService::class)->getGroupedDocumentsForScholars(
             $scholarIds,
             $selectAll ? [] : $requestedTypes
         );
@@ -187,7 +211,7 @@ class Index extends Component
             unset($files);
 
             // Include generated temporary Information Sheet stream when scholar has no uploaded Information Sheet
-            if (($includeInformation || $selectAll) && empty($fileGroups['Information Sheet']) && !$scholar->hasInfoSheet()) {
+            if (($includeInformation || $selectAll) && empty($fileGroups['Information Sheet']) && ! app(InfoSheetService::class)->hasInfoSheet($scholar)) {
                 $fileGroups = [
                     'Information Sheet' => [
                         [
@@ -258,7 +282,7 @@ class Index extends Component
 
     #[Renderless]
     public function getNumberOfFilesLinkedToScholars(array $scholarIds){
-        $num_files_linked = Scholar::getNumberOfFilesLinkedToScholars($scholarIds);
+        $num_files_linked = app(DocumentQueryService::class)->getNumberOfFilesLinkedToScholars($scholarIds);
 
         if ($num_files_linked == -1){
             session()->flash('error', 'An error occured. (Invalid Scholar ID was passed)');
@@ -297,7 +321,7 @@ class Index extends Component
             ->all();
 
         try {
-            Scholar::deleteScholars($scholarIds);
+            app(DeleteScholarsAction::class)->deleteScholars($scholarIds);
         } catch (\Exception $e) {
             session()->flash('error', 'Canceled the deletion of scholars. Reason: ' . $e->getMessage());
             return ['deleted' => [], 'years' => []];

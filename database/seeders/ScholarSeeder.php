@@ -99,7 +99,7 @@ class ScholarSeeder extends Seeder
                 'spas_no' => '2',
                 'sex' => 'Male',
                 'birthdate' => '2005-03-27',
-                'contact_number' => '146321323545',
+                'contact_number' => '14632132354',
                 'email_address' => 'b@usep.edu.ph',
                 'school_id' => School::where([
                     'name' => 'University of Southeastern Philippines',
@@ -122,7 +122,7 @@ class ScholarSeeder extends Seeder
                 'spas_no' => '3',
                 'sex' => 'Male',
                 'birthdate' => '2005-03-27',
-                'contact_number' => '56435243134245',
+                'contact_number' => '56435243134',
                 'email_address' => 'c@usep.edu.ph',
                 'school_id' => School::where([
                     'name' => 'University of Southeastern Philippines',
@@ -145,7 +145,7 @@ class ScholarSeeder extends Seeder
                 'spas_no' => '4',
                 'sex' => 'Male',
                 'birthdate' => '2005-03-27',
-                'contact_number' => '156575435324',
+                'contact_number' => '15657543532',
                 'email_address' => 'd@usep.edu.ph',
                 'school_id' => School::where([
                     'name' => 'University of Southeastern Philippines',
@@ -191,7 +191,7 @@ class ScholarSeeder extends Seeder
                 'spas_no' => '6',
                 'sex' => 'Male',
                 'birthdate' => '2005-03-27',
-                'contact_number' => '321432132324334',
+                'contact_number' => '32143213232',
                 'email_address' => 'f@usep.edu.ph',
                 'school_id' => School::where([
                     'name' => 'University of Southeastern Philippines',
@@ -214,7 +214,7 @@ class ScholarSeeder extends Seeder
                 'spas_no' => '8',
                 'sex' => 'Male',
                 'birthdate' => '2005-03-27',
-                'contact_number' => '5353212321425435',
+                'contact_number' => '53532123214',
                 'email_address' => 'f@usep.edu.ph',
                 'school_id' => School::where([
                     'name' => 'University of Southeastern Philippines',
@@ -237,7 +237,7 @@ class ScholarSeeder extends Seeder
                 'spas_no' => '9',
                 'sex' => 'Male',
                 'birthdate' => '2005-03-27',
-                'contact_number' => '342543243134',
+                'contact_number' => '34254324313',
                 'email_address' => 'g@usep.edu.ph',
                 'school_id' => School::where([
                     'name' => 'University of Southeastern Philippines',

@@ -2,7 +2,7 @@
 
 namespace App\Policies;
 
-use App\Models\AdministrativeRecord;
+use App\Models\Folder;
 use App\Models\User;
 
 class AdminRecordPolicy
@@ -12,7 +12,7 @@ class AdminRecordPolicy
         return $user->can('viewAdminRecords');
     }
 
-    public function view(User $user, AdministrativeRecord $record): bool
+    public function view(User $user, Folder $record): bool
     {
         return $user->can('viewAdminRecords');
     }
@@ -22,22 +22,22 @@ class AdminRecordPolicy
         return $user->can('createAdminRecords');
     }
 
-    public function update(User $user, AdministrativeRecord $record): bool
+    public function update(User $user, Folder $record): bool
     {
         return $user->can('editAdminRecords');
     }
 
-    public function delete(User $user, AdministrativeRecord $record): bool
+    public function delete(User $user, Folder $record): bool
     {
         return $user->can('deleteAdminRecords');
     }
 
-    public function restore(User $user, AdministrativeRecord $record): bool
+    public function restore(User $user, Folder $record): bool
     {
         return $this->delete($user, $record);
     }
 
-    public function forceDelete(User $user, AdministrativeRecord $record): bool
+    public function forceDelete(User $user, Folder $record): bool
     {
         return $this->delete($user, $record);
     }

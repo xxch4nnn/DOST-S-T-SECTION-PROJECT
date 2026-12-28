@@ -3,7 +3,7 @@
         <h2 class="h4 mb-0 fw-semibold">
             {{ __('Edit Administrative Record:') }} {{ $record->title }}
         </h2>
-        <a href="{{ route('admin-records.show', $record->id) }}" class="btn btn-link btn-sm">
+        <a href="{{ route('admin-records.show', $record->uuid) }}" class="btn btn-link btn-sm">
             &larr; Back to Record
         </a>
     </div>
@@ -70,7 +70,7 @@
                 </div>
 
                 <div class="d-flex justify-content-end gap-2 border-top pt-3 mt-4">
-                    <a href="{{ route('admin-records.show', $record->id) }}" class="btn btn-outline-secondary">Cancel</a>
+                    <a href="{{ route('admin-records.show', $record->uuid) }}" class="btn btn-outline-secondary">Cancel</a>
                     <button type="submit" class="btn btn-primary">
                         Update Record
                     </button>

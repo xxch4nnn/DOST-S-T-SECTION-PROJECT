@@ -44,6 +44,7 @@ class ScholarObserverTest extends TestCase
             'region_id' => $region->id,
             'clearance_status_id' => $status->id,
             'spas_no' => '2024-OBS-1',
+            'contact_number' => '09171234568',
         ]);
 
         $this->assertDatabaseHas('audit_logs', [

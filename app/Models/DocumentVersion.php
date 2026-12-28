@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Models\DocumentMetadata\DocumentMetadata;
 use App\Observers\DocumentVersionObserver;
+use App\Services\Documents\FileTypeMetadataService;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -47,5 +49,10 @@ class DocumentVersion extends Model
     public function getFileSizeKbAttribute(): int
     {
         return max(1, (int) ceil(($this->file_size_bytes ?? 0) / 1024));
+    }
+
+    public function metadataRecord(): ?DocumentMetadata
+    {
+        return app(FileTypeMetadataService::class)->loadForVersion($this);
     }
 }

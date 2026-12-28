@@ -55,6 +55,7 @@ document.addEventListener('livewire:init', () => {
         // Livewire 4 resolves `App\Livewire\Scholars\Index` (route component
         // class) to the component name `scholars` (the folder's Index file).
         if (component.name !== 'scholars') return;
+        if (component.el.__scholarsPage) return;
 
         const page = new ScholarsPage(component.el, component);
         component.el.__scholarsPage = page;

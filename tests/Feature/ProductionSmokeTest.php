@@ -3,12 +3,12 @@
 namespace Tests\Feature;
 
 use App\Livewire\Scholars\Show;
-use App\Models\AdministrativeRecord;
 use App\Models\ClearanceStatus;
 use App\Models\Course;
 use App\Models\Document;
 use App\Models\FileGroup;
 use App\Models\FileType;
+use App\Models\Folder;
 use App\Models\Region;
 use App\Models\Scholar;
 use App\Models\Scholarship;
@@ -81,9 +81,9 @@ class ProductionSmokeTest extends TestCase
         $course = Course::firstOrCreate(['name' => 'BS CS', 'abbreviation' => 'BSCS', 'is_available' => true]);
         $region = Region::firstOrCreate(['name' => 'NCR', 'abbreviation' => 'NCR', 'is_available' => true]);
         $status = ClearanceStatus::firstOrCreate(['name' => 'Active', 'is_available' => true]);
-        $file_group = FileGroup::firstOrCreate(['name' => 'Smoke Document', 'is_available' => true]);
+        $file_group = FileGroup::firstOrCreate(['name' => 'Smoke Document', 'slug' => 'smoke_document']);
         $fileType = FileType::firstOrCreate(
-            ['name' => 'Smoke Award', 'metadata_template' => [], 'file_group_id' => $file_group->id]
+            ['name' => 'Smoke Award', 'file_group_id' => $file_group->id]
         );
 
         $scholar = Scholar::create([
@@ -97,6 +97,7 @@ class ProductionSmokeTest extends TestCase
             'region_id' => $region->id,
             'clearance_status_id' => $status->id,
             'spas_no' => 'SMOKE-0001',
+            'contact_number' => '09170000099',
         ]);
 
         $file = UploadedFile::fake()->create('smoke.pdf', 50, 'application/pdf');
@@ -126,21 +127,21 @@ class ProductionSmokeTest extends TestCase
         $owner = User::factory()->create(['email_verified_at' => now()]);
         $owner->assignRole('Encoder');
 
-        $fileType = FileType::firstOrCreate(
-            ['name' => 'Smoke Memo'],
-            ['metadata_template' => null, 'file_group_id' => null]
-        );
+        $fileGroup = FileGroup::firstOrCreate(['name' => 'Smoke Admin', 'slug' => 'smoke_admin']);
+        $fileType = FileType::firstOrCreate(['name' => 'Smoke Memo', 'file_group_id' => $fileGroup->id]);
 
-        $record = AdministrativeRecord::create([
+        $record = Folder::create([
             'record_type' => 'Memorandum',
             'series_number' => 'Memo-SMOKE-1',
             'title' => 'Smoke download deny',
             'created_by' => $owner->id,
         ]);
 
+        $this->actingAs($owner);
+
         $document = Document::createWithInitialVersion([
-            'documentable_type' => AdministrativeRecord::class,
-            'documentable_id' => $record->id,
+            'documentable_type' => Folder::class,
+            'documentable_id' => $record->uuid,
             'status' => 'active',
         ], [
             'file_type_id' => $fileType->id,

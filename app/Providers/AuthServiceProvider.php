@@ -2,9 +2,9 @@
 
 namespace App\Providers;
 
-use App\Models\AdministrativeRecord;
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\Folder;
 use App\Models\Scholar;
 use App\Policies\AdminRecordPolicy;
 use App\Policies\AuditLogPolicy;
@@ -17,7 +17,7 @@ class AuthServiceProvider extends ServiceProvider
 {
     protected $policies = [
         Scholar::class => ScholarPolicy::class,
-        AdministrativeRecord::class => AdminRecordPolicy::class,
+        Folder::class => AdminRecordPolicy::class,
         Document::class => DocumentPolicy::class,
         AuditLog::class => AuditLogPolicy::class,
     ];

@@ -9,20 +9,15 @@ use Illuminate\Support\Facades\Auth;
 
 class DocumentVersionObserver
 {
-    // Ensures the audit log gets created after transaction commits
     public bool $afterCommit = true;
 
-    /**
-     * Handle the DocumentVersion "created" event.
-     */
-    public function created(DocumentVersion $document): void
+    public function created(DocumentVersion $documentVersion): void
     {
-        $document->loadMissing('document');
-        $parentDocument = $document->document;
+        $documentVersion->loadMissing('document');
+        $parentDocument = $documentVersion->document;
 
-        // Fetch previous version (if editing existing document)
-        $previousVersion = DocumentVersion::where('document_uuid', $document->document_uuid)
-            ->where('id', '!=', $document->id)
+        $previousVersion = DocumentVersion::where('document_uuid', $documentVersion->document_uuid)
+            ->where('id', '!=', $documentVersion->id)
             ->orderByDesc('version_number')
             ->first();
 
@@ -32,22 +27,25 @@ class DocumentVersionObserver
             ? array_merge($docData, ['current_version' => $previousVersion->attributesToArray()])
             : null;
 
-        $afterPayload = array_merge($docData, ['current_version' => $document->attributesToArray()]);
+        $afterPayload = array_merge($docData, ['current_version' => $documentVersion->attributesToArray()]);
+
+        if ($parentDocument) {
+            $parentDocument->forceFill([
+                'latest_version_id' => $documentVersion->id,
+            ])->save();
+        }
 
         AuditLog::create([
             'user_id' => Auth::id() ?? 2,
-            'action' => ($document->version_number ?? 1) > 1 ? 'updated' : 'created',
+            'action' => ($documentVersion->version_number ?? 1) > 1 ? 'updated' : 'created',
             'record_type' => Document::class,
-            'record_id' => $document->document_uuid,
+            'record_id' => $documentVersion->document_uuid,
             'before_payload' => $beforePayload,
             'after_payload' => $afterPayload,
             'ip_address' => request()->ip() ?? '127.0.0.1',
         ]);
     }
 
-    /**
-     * Handle the DocumentVersion "updated" event.
-     */
     public function updated(DocumentVersion $document): void
     {
         $document->loadMissing('document');
@@ -66,5 +64,28 @@ class DocumentVersionObserver
             'after_payload' => $afterPayload,
             'ip_address' => request()->ip() ?? '127.0.0.1',
         ]);
+    }
+
+    public function deleted(DocumentVersion $documentVersion): void
+    {
+        $documentVersion->loadMissing('document');
+        $parentDocument = $documentVersion->document;
+
+        if (! $parentDocument) {
+            return;
+        }
+
+        if ((int) $parentDocument->latest_version_id !== (int) $documentVersion->id) {
+            return;
+        }
+
+        $previousVersion = DocumentVersion::where('document_uuid', $documentVersion->document_uuid)
+            ->where('id', '!=', $documentVersion->id)
+            ->orderByDesc('version_number')
+            ->first();
+
+        $parentDocument->forceFill([
+            'latest_version_id' => $previousVersion?->id,
+        ])->save();
     }
 }

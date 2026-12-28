@@ -2,12 +2,12 @@
 
 namespace App\Livewire\AdminRecords;
 
-use App\Models\AdministrativeRecord;
+use App\Models\Folder;
 use Livewire\Component;
 
 class Edit extends Component
 {
-    public AdministrativeRecord $record;
+    public Folder $record;
 
     public $record_type = '';
 
@@ -23,10 +23,16 @@ class Edit extends Component
 
     public $for_disposal = false;
 
-    public function mount(AdministrativeRecord $record)
+    public function mount(Folder $record)
     {
         $this->record = $record;
-        $this->fill($record->toArray());
+        $this->record_type = $record->record_type ?? '';
+        $this->series_number = $record->series_number ?? '';
+        $this->title = $record->title ?? '';
+        $this->recipient = $record->recipient ?? '';
+        $this->year = $record->year ?? '';
+        $this->quarter = $record->quarter ?? '';
+        $this->for_disposal = (bool) $record->for_disposal;
     }
 
     public function save()
@@ -41,7 +47,6 @@ class Edit extends Component
             'for_disposal' => 'boolean',
         ]);
 
-        // Clean up empty optional fields
         foreach ($validated as $key => $value) {
             if ($value === '') {
                 $validated[$key] = null;
@@ -50,7 +55,7 @@ class Edit extends Component
 
         $this->record->update($validated);
 
-        return redirect()->route('admin-records.show', $this->record->id);
+        return redirect()->route('admin-records.show', $this->record->uuid);
     }
 
     public function render()

@@ -2,10 +2,11 @@
 
 namespace App\Livewire\AdminRecords;
 
-use App\Models\AdministrativeRecord;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\FileType;
+use App\Models\Folder;
+use App\Services\Documents\FileTypeMetadataService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -16,7 +17,7 @@ class Show extends Component
 {
     use WithFileUploads;
 
-    public AdministrativeRecord $record;
+    public Folder $record;
 
     public $file;
 
@@ -28,7 +29,7 @@ class Show extends Component
 
     public $showDuplicateModal = false;
 
-    public function mount(AdministrativeRecord $record)
+    public function mount(Folder $record)
     {
         $this->record = $record->load(['creator']);
         $this->loadDocuments();
@@ -46,7 +47,7 @@ class Show extends Component
     public function uploadDocument()
     {
         $this->validate([
-            'file' => 'required|file|max:10240|mimes:pdf,png,jpg,jpeg', // 10MB max
+            'file' => 'required|file|max:10240|mimes:pdf,png,jpg,jpeg',
             'file_type_id' => 'required|exists:file_types,id',
         ]);
 
@@ -78,8 +79,8 @@ class Show extends Component
 
         $document = Document::createWithInitialVersion(
             [
-                'documentable_type' => AdministrativeRecord::class,
-                'documentable_id' => $this->record->id,
+                'documentable_type' => Folder::class,
+                'documentable_id' => $this->record->uuid,
                 'status' => 'active',
             ],
             [
@@ -154,6 +155,10 @@ class Show extends Component
                 $this->file->storeAs('documents', $storedFilename, 'local');
 
                 if ($current) {
+                    if ((int) $current->file_type_id !== (int) $this->file_type_id) {
+                        app(FileTypeMetadataService::class)->deleteForVersion($current);
+                    }
+
                     $current->update([
                         'file_type_id' => $this->file_type_id,
                         'stored_filename' => $storedFilename,
@@ -184,7 +189,7 @@ class Show extends Component
         $before = $document->toArray();
 
         $document->update(['status' => 'struck_off']);
-        $document->delete(); // soft delete
+        $document->delete();
 
         $this->logAudit('strike_off', $document, $before);
 
@@ -216,7 +221,7 @@ class Show extends Component
             'user_id' => auth()->id(),
             'action' => $action,
             'record_type' => get_class($record),
-            'record_id' => $record->id,
+            'record_id' => $record->getKey(),
             'before_payload' => $before,
             'after_payload' => $record->toArray(),
             'ip_address' => request()->ip() ?? '127.0.0.1',

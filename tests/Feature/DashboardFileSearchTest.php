@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\Document;
 use App\Models\FileGroup;
 use App\Models\FileType;
+use App\Models\Folder;
 use App\Models\Region;
 use App\Models\Scholar;
 use App\Models\Scholarship;
@@ -47,7 +48,6 @@ class DashboardFileSearchTest extends TestCase
         $fileType = FileType::create([
             'name' => 'Notice of Award',
             'file_group_id' => $fileGroup->id,
-            'metadata_template' => json_encode([]),
         ]);
 
         $scholar = Scholar::create(array_merge([
@@ -161,16 +161,28 @@ class DashboardFileSearchTest extends TestCase
         $this->assertSame([], $queries, 'The second identical search should be served from the cache.');
     }
 
-    public function test_administrative_search_endpoint_is_a_stub_for_now(): void
+    public function test_administrative_search_finds_folders_by_uuid(): void
     {
         ['user' => $user] = $this->createScholarWithRelations();
+
+        $folder = Folder::create([
+            'record_type' => 'Memorandum',
+            'series_number' => 'Memo-2024-7',
+            'title' => 'Searchable Memorandum',
+            'year' => 2024,
+            'created_by' => $user->id,
+        ]);
 
         $results = Volt::actingAs($user)
             ->test('dashboard.file-search')
             ->instance()
-            ->searchInAdministrativeRecords('memorandum');
+            ->searchInAdministrativeRecords('Searchable');
 
-        $this->assertSame([], $results);
+        $this->assertCount(1, $results);
+        $this->assertSame($folder->uuid, $results[0]['record_id']);
+        $this->assertSame('admin', $results[0]['result_type']);
+        $this->assertSame('Memorandum', $results[0]['record_type']);
+        $this->assertSame([], Volt::actingAs($user)->test('dashboard.file-search')->instance()->searchInAdministrativeRecords('nonexistent-term'));
     }
 
     public function test_recent_searches_start_empty_and_clear_methods_work(): void

@@ -2,7 +2,7 @@
 
 namespace App\Livewire\AdminRecords;
 
-use App\Models\AdministrativeRecord;
+use App\Models\Folder;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -10,16 +10,16 @@ class FileDrawer extends Component
 {
     public bool $isOpen = false;
 
-    public ?AdministrativeRecord $record = null;
+    public ?Folder $record = null;
 
     public string $activeFolderTab = 'documents';
 
     public bool $showActionMenu = false;
 
     #[On('open-admin-file-drawer')]
-    public function openDrawer(int $recordId): void
+    public function openDrawer(string $recordId): void
     {
-        $this->record = AdministrativeRecord::with(['creator', 'documents'])->find($recordId);
+        $this->record = Folder::with(['creator', 'documents.currentVersion.fileType'])->find($recordId);
 
         if (! $this->record) {
             $this->closeDrawer();

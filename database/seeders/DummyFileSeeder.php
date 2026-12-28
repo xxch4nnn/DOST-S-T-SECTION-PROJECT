@@ -124,10 +124,6 @@ class DummyFileSeeder extends Seeder
                         'date_issued' => sprintf('%d-%02d-15', $documentYear, $semester === '1st Semester' ? 8 : 1),
                         'date_received' => sprintf('%d-%02d-20', $documentYear, $semester === '1st Semester' ? 8 : 1),
                         'status' => 'active',
-                        'metadata' => [
-                            'semester' => $semester,
-                            'year' => $documentYear,
-                        ],
                     ],
                     [
                         'file_type_id' => $fileTypeId,
@@ -138,6 +134,10 @@ class DummyFileSeeder extends Seeder
                         'file_size_bytes' => filesize($sourcePath),
                         'version_number' => 1,
                         'uploaded_by' => $uploaderId,
+                        'metadata' => [
+                            'semester' => $semester,
+                            'year' => $documentYear,
+                        ],
                     ]
                 );
             }

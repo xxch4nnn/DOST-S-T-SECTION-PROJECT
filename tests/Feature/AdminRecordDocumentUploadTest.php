@@ -3,9 +3,9 @@
 namespace Tests\Feature;
 
 use App\Livewire\AdminRecords\Show;
-use App\Models\AdministrativeRecord;
 use App\Models\FileGroup;
 use App\Models\FileType;
+use App\Models\Folder;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -25,13 +25,12 @@ class AdminRecordDocumentUploadTest extends TestCase
         $this->seed(RolesAndPermissionsSeeder::class);
         $user = User::factory()->create();
         $user->assignRole('Admin');
-        $file_group = FileGroup::firstOrCreate(['name' => 'Scholarly Documents', 'slug' => 'scholarly_documents']);
+        $file_group = FileGroup::firstOrCreate(['name' => 'Administrative Records', 'slug' => 'administrative_records']);
         $fileType = FileType::firstOrCreate(
-            ['name' => 'Memorandum Circular'],
-            ['metadata_template' => null, 'file_group_id' => 1]
+            ['name' => 'Memorandum Circular', 'file_group_id' => $file_group->id]
         );
 
-        $record = AdministrativeRecord::create([
+        $record = Folder::create([
             'record_type' => 'Memorandum',
             'series_number' => 'Memo-2023-12',
             'title' => 'Guidelines on Scholarship Grants',
@@ -51,8 +50,8 @@ class AdminRecordDocumentUploadTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertDatabaseHas('documents', [
-            'documentable_id' => $record->id,
-            'documentable_type' => AdministrativeRecord::class,
+            'documentable_id' => $record->uuid,
+            'documentable_type' => Folder::class,
         ]);
         $this->assertDatabaseHas('document_versions', [
             'original_filename' => 'admin_memo.pdf',

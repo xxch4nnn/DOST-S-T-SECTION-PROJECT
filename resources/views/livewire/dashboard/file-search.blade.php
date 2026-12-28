@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\ClearanceStatus;
+use App\Models\Folder;
 use App\Models\Scholar;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Attributes\Renderless;
@@ -102,16 +103,9 @@ new class extends Component {
         return "scholars:v{$version}:{$suffix}:{$hash}";
     }
 
-    /**
-     * Escapes a raw search string into a LIKE pattern (backslash, % and _ are
-     * treated as literal characters).
-     *
-     * @param  string  $searchString
-     * @return string
-     */
     private function likeTerm(string $searchString): string
     {
-        return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim($searchString)) . '%';
+        return '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($searchString)) . '%';
     }
 
     /**
@@ -151,7 +145,7 @@ new class extends Component {
                     'scholars.email_address',
                     'scholars.contact_number',
                 ] as $column) {
-                    $q->orWhere($column, 'LIKE', $like);
+                    $q->orWhereRaw("{$column} LIKE ? ESCAPE '!'", [$like]);
                 }
 
                 // If a person passes a document, search for said document and find the owner.
@@ -160,10 +154,10 @@ new class extends Component {
                     $q->orWhereHas('documents', function ($dq) use ($like) {
                         $dq->where('status', 'active')
                             ->whereHas('versions', function ($vq) use ($like) {
-                                $vq->where('original_filename', 'LIKE', $like)
-                                    ->orWhere('stored_filename', 'LIKE', $like)
+                                $vq->whereRaw("original_filename LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereRaw("stored_filename LIKE ? ESCAPE '!'", [$like])
                                     ->orWhereHas('fileType', function ($ft) use ($like) {
-                                        $ft->where('name', 'LIKE', $like);
+                                        $ft->whereRaw("name LIKE ? ESCAPE '!'", [$like]);
                                     });
                             });
                     });
@@ -241,24 +235,45 @@ new class extends Component {
             ->all();
     }
 
-    /**
-     * Placeholder endpoint for the "Administrative Files" category tab.
-     *
-     * resources/js/file-search/data.js::searchAdminFiles() already calls this
-     * method, and render.js already stamps `data-result-type="admin"` on those
-     * items, so the routing works the moment an administrative records backend
-     * exists (the current App\Livewire\AdminRecords\Index still references a
-     * missing App\Models\AdministrativeRecord model and uses mock cards).
-     *
-     * @param  string  $searchString
-     * @return array<int, array<string, mixed>>
-     */
     #[Renderless]
     public function searchInAdministrativeRecords(string $searchString = ''): array
     {
-        // TODO: query the administrative records backend once the model,
-        // migration and payload shape are defined.
-        return [];
+        $searchTerm = trim($searchString);
+
+        if ($searchTerm === '') {
+            return [];
+        }
+
+        $like = $this->likeTerm($searchTerm);
+
+        return Folder::query()
+            ->where(function ($q) use ($like) {
+                foreach ([
+                    'name',
+                    'title',
+                    'series_number',
+                    'record_type',
+                    'recipient',
+                    'description',
+                ] as $column) {
+                    $q->orWhereRaw("{$column} LIKE ? ESCAPE '!'", [$like]);
+                }
+            })
+            ->orderByDesc('created_at')
+            ->limit(self::SEARCH_LIMIT)
+            ->get()
+            ->map(fn (Folder $folder) => [
+                'id' => $folder->uuid,
+                'record_id' => $folder->uuid,
+                'title' => (string) ($folder->title ?? $folder->name ?? ''),
+                'series_number' => (string) ($folder->series_number ?? ''),
+                'record_type' => (string) ($folder->record_type ?? ''),
+                'year' => (string) ($folder->year ?? ''),
+                'status' => $folder->for_disposal ? 'For Disposal' : 'Active',
+                'status_class' => $folder->for_disposal ? 'badge-status-not-cleared' : 'badge-status-cleared',
+                'result_type' => 'admin',
+            ])
+            ->all();
     }
 }; ?>
 

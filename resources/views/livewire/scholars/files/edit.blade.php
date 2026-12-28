@@ -234,25 +234,16 @@
             if (!metadataContainer) return;
             metadataContainer.innerHTML = '';
 
-            const fileTypes = @js($this->fileTypes);
+            const schemas = @js($this->metadataSchemas);
             const currentId = selectedTypeId ?? (fileTypeSelect ? fileTypeSelect.value : @js($file_type_id));
-            const fileType = fileTypes.find(ft => ft.id == currentId);
+            const schema = schemas[currentId];
 
-            if (!fileType || !fileType['metadata_template']) {
+            if (!schema || !Array.isArray(schema.fields)) {
                 updateSubmitButtonState();
                 return;
             }
 
-            let metadata = fileType['metadata_template'];
-            if (typeof metadata === 'string') {
-                try { metadata = JSON.parse(metadata); } catch (e) { metadata = []; }
-            }
-
-            if (!Array.isArray(metadata)) {
-                updateSubmitButtonState();
-                return;
-            }
-
+            const metadata = schema.fields;
             const existingMetadata = @js($metadata) || {};
 
             for (let i = 0; i < metadata.length; i++) {
@@ -310,44 +301,27 @@
                     select.className = 'form-select';
                     if (field.required !== false) select.required = true;
 
-                    const loadingOpt = document.createElement('option');
-                    loadingOpt.value = "";
-                    loadingOpt.textContent = `Loading ${field.label}...`;
-                    select.appendChild(loadingOpt);
+                    const defaultOpt = document.createElement('option');
+                    defaultOpt.value = '';
+                    defaultOpt.disabled = true;
+                    if (prefill_data == null || prefill_data === '') {
+                        defaultOpt.selected = true;
+                    }
+                    defaultOpt.textContent = `Select ${field.label || 'option'}`;
+                    select.appendChild(defaultOpt);
+
+                    const options = Array.isArray(field.options) ? field.options : [];
+                    options.forEach(item => {
+                        const opt = document.createElement('option');
+                        opt.value = item.id;
+                        opt.textContent = item.name || `ID: ${item.id}`;
+                        if (prefill_data != null && item.id == prefill_data) {
+                            opt.selected = true;
+                        }
+                        select.appendChild(opt);
+                    });
+
                     wrapper.appendChild(select);
-
-                    fetch(`/api/metadata-options/${field.foreign_key}`)
-                        .then(response => {
-                            if (!response.ok) throw new Error('Network response was not ok');
-                            return response.json();
-                        })
-                        .then(data => {
-                            select.innerHTML = '';
-                            const defaultOpt = document.createElement('option');
-                            defaultOpt.value = '';
-                            defaultOpt.disabled = true;
-                            if (prefill_data == null || prefill_data === '') {
-                                defaultOpt.selected = true;
-                            }
-                            defaultOpt.textContent = `Select ${field.label || 'option'}`;
-                            select.appendChild(defaultOpt);
-
-                            data.forEach(item => {
-                                const opt = document.createElement('option');
-                                opt.value = item.id;
-                                opt.textContent = item.name || `ID: ${item.id}`;
-                                if (prefill_data != null && item.id == prefill_data) {
-                                    opt.selected = true;
-                                }
-                                select.appendChild(opt);
-                            });
-                            updateSubmitButtonState();
-                        })
-                        .catch(error => {
-                            console.error('Error fetching foreign key data:', error);
-                            select.innerHTML = '<option value="" disabled>Error loading options</option>';
-                            updateSubmitButtonState();
-                        });
                 } else {
                     const input = document.createElement('input');
                     input.name = inputName;
@@ -1163,7 +1137,7 @@
                 const finalName = customName.endsWith('.pdf') ? customName : `${customName}.pdf`;
 
                 // Sync metadata to Livewire client-side property
-                $wire.metadata = getMetadataFromDOM();
+                $wire.set('metadata', getMetadataFromDOM());
 
                 // Convert PDF Blob to Base64 data URL and send directly to Livewire backend
                 const reader = new FileReader();

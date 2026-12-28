@@ -3,14 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Document;
-use App\Models\File;
+use App\Models\Folder;
 use App\Models\Scholar;
+use App\Services\Scholar\InfoSheetService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DocumentController extends Controller
@@ -18,6 +18,7 @@ class DocumentController extends Controller
     use AuthorizesRequests;
 
     public const int SINGLE_SCHOLAR_DOWNLOAD = 1;
+
     public const int MULTIPLE_SCHOLAR_DOWNLOAD = 2;
 
     /**
@@ -32,6 +33,7 @@ class DocumentController extends Controller
 
         $doc = Document::where('uuid', $id)->first();
         if ($doc) {
+            $this->authorize('download', $doc);
             $version = $doc->currentVersion;
             $relativePath = $version?->file_path;
             $fileName = $version?->original_filename ?? $version?->stored_filename;
@@ -82,6 +84,7 @@ class DocumentController extends Controller
 
         $doc = Document::with('currentVersion')->where('uuid', $id)->first();
         if ($doc) {
+            $this->authorize('view', $doc);
             $version = $doc->currentVersion;
             $relativePath = $version?->file_path;
             $fileName = $version?->original_filename ?? $version?->stored_filename;
@@ -112,27 +115,64 @@ class DocumentController extends Controller
             ?? 'application/pdf';
 
         return response()->file($absolutePath, [
-            'Content-Type'        => $mimeType,
-            'Content-Disposition' => 'inline; filename="' . ($fileName ?? basename($absolutePath)) . '"',
-            'ETag'                => $etag,
+            'Content-Type' => $mimeType,
+            'Content-Disposition' => 'inline; filename="'.($fileName ?? basename($absolutePath)).'"',
+            'ETag' => $etag,
         ] + $noStoreHeaders)->setPrivate();
     }
 
-    public function deleteDocument(string|int $documentId)
+    public function deleteDocument(string|int $document)
     {
-        $document = Document::findOrFail($documentId);
+        $document = Document::findOrFail($document);
+        $documentable = $document->documentable;
         $document->delete();
-        return to_route('scholars.show', $document->scholar_id);
+
+        if ($documentable instanceof Scholar) {
+            return to_route('scholars.show', $documentable->id);
+        }
+
+        if ($documentable instanceof Folder) {
+            return to_route('admin-records.show', $documentable);
+        }
+
+        return to_route('admin-records.index');
     }
 
     /**
      * Stream a scholar's generated temporary Information Sheet PDF inline.
      */
-    public function viewTemporaryInfoSheet(Scholar $scholar)
+    public function viewTemporaryInfoSheet(Scholar $scholar, InfoSheetService $infoSheetService)
     {
         session_write_close();
 
-        return $scholar->streamInfoSheet();
+        $pdfStream = $infoSheetService->generateInfoSheetStream($scholar);
+        $resolvedName = $infoSheetService->defaultInfoSheetFilename($scholar);
+
+        return response()->stream(
+            function () use ($pdfStream): void {
+                $chunkSize = 65536;
+                $length = strlen($pdfStream);
+
+                for ($offset = 0; $offset < $length; $offset += $chunkSize) {
+                    echo substr($pdfStream, $offset, $chunkSize);
+                    flush();
+
+                    if (connection_aborted() !== 0) {
+                        break;
+                    }
+                }
+            },
+            200,
+            [
+                'Content-Type' => 'application/pdf',
+                'Content-Length' => (string) strlen($pdfStream),
+                'Content-Disposition' => 'inline; filename="'.$resolvedName.'"',
+                'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+                'Pragma' => 'no-cache',
+                'Expires' => '0',
+                'X-Content-Type-Options' => 'nosniff',
+            ]
+        );
     }
 
     public function downloadBatchSingleExport(Request $request, string $exportId): StreamedResponse
@@ -152,14 +192,14 @@ class DocumentController extends Controller
             || $safeFileName === ''
             || $safeFileName !== $rawFileName
             || str_contains($safeFileName, '..')
-            || !Str::contains($safeFileName, $safeExportId)
+            || ! Str::contains($safeFileName, $safeExportId)
         ) {
             abort(403, 'Unable to find the name of the export file.');
         }
 
         $relativePath = $this->generateRelativePath($safeExportId, self::SINGLE_SCHOLAR_DOWNLOAD, $safeFileName);
 
-        if (!Storage::disk('local')->exists($relativePath)) {
+        if (! Storage::disk('local')->exists($relativePath)) {
             abort(404, 'Export archive not found or has already expired.');
         }
 
@@ -185,8 +225,10 @@ class DocumentController extends Controller
         return response()->streamDownload(function () use ($absolutePath): void {
             ignore_user_abort(true);
 
-            while (ob_get_level() > 0) {
-                ob_end_flush();
+            // Flush any existing output buffer without destroying buffers owned
+            // by the caller (for example, the HTTP test client's capture buffer).
+            if (ob_get_level() > 0) {
+                @ob_flush();
             }
 
             $handle = fopen($absolutePath, 'rb');
@@ -195,11 +237,14 @@ class DocumentController extends Controller
             }
 
             try {
-                while (!feof($handle)) {
+                while (! feof($handle)) {
                     if (connection_aborted() !== 0) {
                         break;
                     }
                     echo fread($handle, 1024 * 1024);
+                    if (ob_get_level() > 0) {
+                        @ob_flush();
+                    }
                     flush();
                 }
             } finally {
@@ -223,7 +268,7 @@ class DocumentController extends Controller
         $safeExportId = preg_replace('/[^A-Za-z0-9_-]/', '', $exportId);
         $relativePath = $this->generateRelativePath(safeExportId: $safeExportId, type: self::MULTIPLE_SCHOLAR_DOWNLOAD);
 
-        if ($safeExportId === '' || !Storage::disk('local')->exists($relativePath)) {
+        if ($safeExportId === '' || ! Storage::disk('local')->exists($relativePath)) {
             abort(404, 'Export archive not found or has already expired.');
         }
 
@@ -244,8 +289,10 @@ class DocumentController extends Controller
         return response()->streamDownload(function () use ($absolutePath): void {
             ignore_user_abort(true);
 
-            while (ob_get_level() > 0) {
-                ob_end_flush();
+            // Flush any existing output buffer without destroying buffers owned
+            // by the caller (for example, the HTTP test client's capture buffer).
+            if (ob_get_level() > 0) {
+                @ob_flush();
             }
 
             $handle = fopen($absolutePath, 'rb');
@@ -254,11 +301,14 @@ class DocumentController extends Controller
             }
 
             try {
-                while (!feof($handle)) {
+                while (! feof($handle)) {
                     if (connection_aborted() !== 0) {
                         break;
                     }
                     echo fread($handle, 1024 * 1024);
+                    if (ob_get_level() > 0) {
+                        @ob_flush();
+                    }
                     flush();
                 }
             } finally {
@@ -272,7 +322,7 @@ class DocumentController extends Controller
     {
         return match ($type) {
             self::MULTIPLE_SCHOLAR_DOWNLOAD => "temp/Scholar_Information_{$safeExportId}.zip",
-            self::SINGLE_SCHOLAR_DOWNLOAD => 'temp/' . Str::finish(basename($fileName), '.zip'),
+            self::SINGLE_SCHOLAR_DOWNLOAD => 'temp/'.Str::finish(basename($fileName), '.zip'),
             default => throw new \InvalidArgumentException('Invalid type.'),
         };
     }

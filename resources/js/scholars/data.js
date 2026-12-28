@@ -625,6 +625,17 @@ export default class ScholarsData {
     }
 
     /**
+     * Reads the cache-backed status of a queued batch ZIP export. Used as the
+     * polling fallback when Reverb cannot deliver progress events.
+     *
+     * @param {string} exportId
+     * @returns {Promise<{status: string, percent: number, label: string|null, download_url: string|null, error: string|null}>}
+     */
+    async getExportStatus(exportId) {
+        return await this.wire.getExportStatus(exportId);
+    }
+
+    /**
      * Writes a batch document access entry to the audit log.
      *
      * @param {string} mode - 'downloaded' or 'printed'.

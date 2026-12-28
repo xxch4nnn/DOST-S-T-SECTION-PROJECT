@@ -2,7 +2,7 @@
 
 namespace App\Livewire\AdminRecords;
 
-use App\Models\AdministrativeRecord;
+use App\Models\Folder;
 use Livewire\Component;
 
 class Create extends Component
@@ -35,16 +35,15 @@ class Create extends Component
 
         $validated['created_by'] = auth()->id();
 
-        // Clean up empty optional fields
         foreach ($validated as $key => $value) {
             if ($value === '') {
                 $validated[$key] = null;
             }
         }
 
-        $record = AdministrativeRecord::create($validated);
+        $record = Folder::create($validated);
 
-        return redirect()->route('admin-records.show', $record->id);
+        return redirect()->route('admin-records.show', $record->uuid);
     }
 
     public function render()

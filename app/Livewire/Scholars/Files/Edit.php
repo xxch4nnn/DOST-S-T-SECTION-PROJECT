@@ -6,9 +6,12 @@ use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\FileType;
 use App\Models\Scholar;
+use App\Services\Documents\FileTypeMetadataService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -21,7 +24,6 @@ class Edit extends Component
     #[Url]
     public $return_url = '/scholars';
 
-    // Form fields
     public $file_type_id = '';
 
     public $file_name = '';
@@ -32,7 +34,9 @@ class Edit extends Component
 
     public array $metadata = [];
 
-    public $metadataObj;
+    public ?string $date_issued = null;
+
+    public ?string $date_received = null;
 
     public Scholar $scholar;
 
@@ -42,19 +46,21 @@ class Edit extends Component
 
     public function mount(Scholar $scholar, Document $document): void
     {
-        // Eager load the latest version and file type
+        $this->scholar = $scholar;
         $this->document = $document;
         $this->document->load('currentVersion.fileType');
-        $this->metadata = $this->document->metadata ?? [];
-        $this->metadata['date_issued'] = $this->document->date_issued;
 
         $version = $this->document->currentVersion;
+        $this->metadata = $version
+            ? app(FileTypeMetadataService::class)->values($version)
+            : [];
+        $this->date_issued = $this->normalizeDate($this->document->date_issued);
+        $this->date_received = $this->normalizeDate($this->document->date_received);
+
         $this->file_type_id = $version?->file_type_id;
         $this->file_name = $version?->original_filename ?? $version?->stored_filename;
         $this->mime_type = $version?->mime_type;
         $this->file_size = $version?->file_size_bytes;
-
-        // dd($version, $this->metadata);
     }
 
     #[Computed]
@@ -65,9 +71,18 @@ class Edit extends Component
         })->orderBy('name', 'asc')->get();
     }
 
+    #[Computed]
+    public function metadataSchemas(): array
+    {
+        return app(FileTypeMetadataService::class)->schemasForFileTypes($this->fileTypes);
+    }
+
     public function saveCompiledPdf(string $base64Data, string $filename = '')
     {
         @ini_set('memory_limit', '512M');
+
+        $this->date_issued = $this->date_issued === '' ? null : $this->date_issued;
+        $this->date_received = $this->date_received === '' ? null : $this->date_received;
 
         $this->validate([
             'file_type_id' => 'required|exists:file_types,id',
@@ -87,7 +102,29 @@ class Edit extends Component
                     }
                 },
             ],
+            'date_issued' => ['nullable', 'date'],
+            'date_received' => ['nullable', 'date'],
         ]);
+
+        $service = app(FileTypeMetadataService::class);
+        $fileType = FileType::find($this->file_type_id);
+
+        try {
+            $service->assertRegisteredFileType($fileType);
+            $validatedMetadata = $service->validateMetadata($fileType, $this->metadata);
+        } catch (InvalidArgumentException $e) {
+            throw ValidationException::withMessages([
+                'metadata' => $e->getMessage(),
+            ]);
+        } catch (ValidationException $e) {
+            $errors = [];
+
+            foreach ($e->errors() as $field => $messages) {
+                $errors['metadata.'.$field] = $messages;
+            }
+
+            throw ValidationException::withMessages($errors);
+        }
 
         if (str_contains($base64Data, ',')) {
             $base64Data = substr($base64Data, strpos($base64Data, ',') + 1);
@@ -103,35 +140,20 @@ class Edit extends Component
         }
 
         $storedFilename = (string) Str::uuid().'.pdf';
-        $fileType = FileType::find($this->file_type_id);
-        $typeFolder = $fileType ? Str::slug($fileType->name, '_') : '';
-        $relativePath = 'documents/'.($typeFolder ? $typeFolder.'/' : '').$storedFilename;
+        $typeFolder = Str::slug($fileType->name, '_');
+        $relativePath = 'documents/'.$typeFolder.'/'.$storedFilename;
 
-        // 1-3. Merge document attributes & current version attributes into beforePayload (zero extra queries)
-        $beforeVersion = $this->document->currentVersion ? $this->document->toArray() : [];
-        $beforePayload = array_merge($beforeVersion, [
-            'current_version' => $this->document->currentVersion->toArray(),
-        ]);
-
-        DB::transaction(function () use ($filename, $storedFilename, $relativePath, &$pdfContent) {
-            // Save binary PDF directly to storage disk
+        DB::transaction(function () use ($filename, $storedFilename, $relativePath, &$pdfContent, $service, $fileType, $validatedMetadata) {
             Storage::disk('local')->put($relativePath, $pdfContent);
 
-            $metadata = $this->metadata;
-            $dateIssued = $metadata['date_issued'] ?? $this->document->date_issued;
-            unset($metadata['date_issued']);
-
-            // Update document metadata & date_issued
             $this->document->update([
-                'date_issued' => $dateIssued,
-                'metadata' => $metadata,
+                'date_issued' => $this->date_issued,
+                'date_received' => $this->date_received,
             ]);
 
-            // 2. Increment version number for history tracking
-            $nextVersion = $this->document->versions()->count() + 1;
+            $nextVersion = ((int) $this->document->versions()->max('version_number')) + 1;
 
-            // 3. Insert new DocumentVersion record
-            $this->document->versions()->create([
+            $newVersion = $this->document->versions()->create([
                 'file_type_id' => $this->file_type_id,
                 'original_filename' => $this->file_name ?: $filename,
                 'stored_filename' => $storedFilename,
@@ -142,6 +164,9 @@ class Edit extends Component
                 'uploaded_by' => auth()->id(),
             ]);
 
+            $service->save($newVersion, $fileType, $validatedMetadata);
+
+            $this->document->forceFill(['latest_version_id' => $newVersion->id])->save();
             $this->document->load('currentVersion.fileType');
         });
 
@@ -149,10 +174,18 @@ class Edit extends Component
 
         session()->flash('success', 'Document updated and saved successfully!');
 
-        return redirect($this->return_url . '?open_scholar=' . $this->scholar->id ?? route('scholars.show', $this->scholar->id));
+        return redirect($this->return_url.'?open_scholar='.$this->scholar->id);
     }
 
-    // Runs every time a component is updated
+    private function normalizeDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return substr((string) $value, 0, 10);
+    }
+
     public function render()
     {
         return view('livewire.scholars.files.edit')->layout('layouts.app');

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['file_group_id', 'name', 'metadata_template'])]
+#[Fillable(['file_group_id', 'name', 'file_type_class'])]
 class FileType extends Model
 {
     use HasFactory;
@@ -16,11 +16,7 @@ class FileType extends Model
     protected $fillable = [
         'file_group_id',
         'name',
-        'metadata_template',
-    ];
-
-    protected $casts = [
-        'metadata_template' => 'array',
+        'file_type_class',
     ];
 
     public function fileGroup()
